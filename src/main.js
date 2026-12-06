@@ -1,0 +1,637 @@
+import './style.css';
+import { App as CapApp } from '@capacitor/app';
+import { dbGet, dbSet, dbDel } from './db.js';
+import { sounds, unlockAudio } from './sound.js';
+import { esc, normSku, numKey, resolveScan, matchLine } from './util.js';
+import { parseSallaRows, parseOrderPage, parseInvoicePage } from './parsers.js';
+import { readPdf } from './pdfio.js';
+import { startScanner, stopScanner } from './scanner.js';
+import { readSheet, exportCount, saveAndShare } from './io.js';
+import { buildLabelsPdf, drawLabel } from './labels.js';
+
+/* ================= الحالة ================= */
+const S = { items: [], docs: [], meta: {}, queue: [], tab: 'inv', filter: 'all', q: '', lq: '', openDoc: null };
+let itemMap = new Map();
+let numIndex = new Map();
+let scan = null;
+const COOL = 900; // نفس الباركود ما يتعدّ مرة ثانية إلا بعد ما يغيب عن الكاميرا ~ ثانية
+
+const $ = (s, el = document) => el.querySelector(s);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+function buildIndex() {
+  itemMap = new Map(S.items.map((i) => [i.sku, i]));
+  numIndex = new Map();
+  for (const i of S.items) {
+    const m = i.sku.match(/^[db](\d{6})$/);
+    if (m) {
+      const a = numIndex.get(m[1]) || [];
+      a.push(i.sku);
+      numIndex.set(m[1], a);
+    }
+  }
+}
+
+let saveT;
+function save(now) {
+  clearTimeout(saveT);
+  const go = () => dbSet('state', { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue });
+  if (now) go();
+  else saveT = setTimeout(go, 200);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(true); });
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (t.hidden = true), 2600);
+}
+function busy(msg) {
+  const b = $('#busy');
+  if (!msg) { b.hidden = true; return; }
+  b.textContent = msg;
+  b.hidden = false;
+}
+function modal(html) {
+  const d = document.createElement('div');
+  d.className = 'modal barcode-scanner-modal';
+  d.innerHTML = `<div class="sheet">${html}</div>`;
+  document.body.appendChild(d);
+  return d;
+}
+
+function invItemByCode(code) {
+  const c = normSku(code);
+  if (itemMap.has(c)) return itemMap.get(c);
+  const a = numIndex.get(numKey(c)) || [];
+  return a.length === 1 ? itemMap.get(a[0]) : null;
+}
+
+/* ================= الواجهة العامة ================= */
+const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['settings', '⚙️', 'الإعدادات']];
+
+function render() {
+  $('#tabs').innerHTML = TABS.map(([k, ic, t]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span>${ic}</span>${t}</button>`).join('');
+  if (S.tab === 'inv') viewInv();
+  else if (S.tab === 'orders') (S.openDoc ? viewDoc() : viewDocs('order'));
+  else if (S.tab === 'invoices') (S.openDoc ? viewDoc() : viewDocs('invoice'));
+  else if (S.tab === 'labels') viewLabels();
+  else viewSettings();
+}
+
+/* ================= الجرد ================= */
+function viewInv() {
+  const total = S.items.length;
+  const touched = S.items.filter((i) => i.t || i.counted > 0).length;
+  const sum = S.items.reduce((a, i) => a + i.counted, 0);
+  $('#view').innerHTML = `
+    <h1>الجرد</h1>
+    <div class="stats">${touched} صنف معدود من ${total} • مجموع القطع المعدودة ${sum}</div>
+    ${total ? '' : '<div class="empty">ما فيه أصناف بعد. روح للإعدادات ⚙️ واستورد ملف المنتجات من سلة.</div>'}
+    <button class="big green" data-act="scan-inv">📷 ابدأ مسح الجرد</button>
+    <div class="bar"><input id="q" placeholder="ابحث بالاسم أو الكود" value="${esc(S.q)}"><button class="ghost" data-act="export">⬇ Excel</button></div>
+    <div class="chips">
+      ${[['all', 'الكل'], ['counted', 'المعدود'], ['diff', 'فيه فرق']].map(([k, t]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${t}</button>`).join('')}
+    </div>
+    <div id="list"></div>`;
+  renderList();
+}
+
+function filteredItems() {
+  let a = S.items;
+  const q = S.q.trim().toLowerCase();
+  if (q) a = a.filter((i) => i.sku.includes(q) || i.name.toLowerCase().includes(q) || numKey(i.sku).includes(q));
+  if (S.filter === 'counted') a = a.filter((i) => i.t || i.counted > 0);
+  if (S.filter === 'diff') a = a.filter((i) => (i.t || i.counted > 0) && i.counted !== i.expected);
+  return a;
+}
+
+function renderList() {
+  const el = $('#list');
+  if (!el) return;
+  const a = filteredItems();
+  const shown = a.slice(0, 100);
+  el.innerHTML =
+    shown.map((i) => {
+      const touched = i.t || i.counted > 0;
+      const cls = !touched ? '' : i.counted === i.expected ? 'ok' : i.counted > i.expected ? 'warn' : 'bad';
+      return `<div class="row" data-sku="${esc(i.sku)}">
+        <div class="info" data-act="edit"><b>${esc(i.name)}</b><small>${esc(i.sku)} • النظام: ${i.expected}${i.dup ? ' • مكرر في الملف' : ''}${i.note ? ' • 📝 ' + esc(i.note) : ''}</small></div>
+        <div class="qty"><button data-act="dec">−</button><span class="cnt ${cls}">${i.counted}</span><button data-act="inc">+</button></div>
+      </div>`;
+    }).join('') +
+    (a.length > 100 ? `<div class="hint">يعرض أول 100 من ${a.length} — استخدم البحث.</div>` : '') +
+    (!a.length ? '<div class="hint">ما فيه نتائج.</div>' : '');
+}
+
+function addCount(it, d) {
+  it.counted = Math.max(0, it.counted + d);
+  it.t = true;
+  save();
+}
+
+function editItem(sku) {
+  const it = itemMap.get(sku);
+  if (!it) return;
+  const m = modal(`<h3>تعديل الصنف</h3>
+    <label>الاسم<input id="e_name" value="${esc(it.name)}"></label>
+    <label>الكود<input value="${esc(it.sku)}" disabled></label>
+    <label>الكمية في النظام<input id="e_exp" type="number" inputmode="numeric" value="${it.expected}"></label>
+    <label>الكمية المعدودة<input id="e_cnt" type="number" inputmode="numeric" value="${it.counted}"></label>
+    <label>ملاحظة (تالف، منتهي...)<input id="e_note" value="${esc(it.note)}"></label>
+    <div class="btns"><button class="big green" id="e_ok">حفظ</button><button class="ghost" data-act="close-modal">إلغاء</button>${it.custom ? '<button class="red" id="e_del">حذف</button>' : ''}</div>`);
+  $('#e_ok', m).onclick = () => {
+    it.name = $('#e_name', m).value.trim() || it.name;
+    it.expected = parseInt($('#e_exp', m).value, 10) || 0;
+    const c = parseInt($('#e_cnt', m).value, 10);
+    if (!isNaN(c) && c !== it.counted) { it.counted = Math.max(0, c); it.t = true; }
+    it.note = $('#e_note', m).value.trim();
+    m.remove();
+    save();
+    renderList();
+  };
+  const del = $('#e_del', m);
+  if (del) del.onclick = () => {
+    if (!confirm('حذف هذا الصنف؟')) return;
+    S.items = S.items.filter((x) => x.sku !== sku);
+    buildIndex();
+    m.remove();
+    save();
+    renderList();
+  };
+}
+
+/* ================= الطلبات والفواتير ================= */
+const docById = (id) => S.docs.find((d) => d.id === id);
+const docNeed = (d) => d.lines.reduce((a, l) => a + l.need, 0);
+const docGot = (d) => d.lines.reduce((a, l) => a + Math.min(l.got, l.need), 0);
+const docComplete = (d) => d.lines.length > 0 && d.lines.every((l) => l.got >= l.need);
+
+function viewDocs(type) {
+  const isOrder = type === 'order';
+  const list = S.docs.filter((d) => d.type === type);
+  $('#view').innerHTML = `
+    <h1>${isOrder ? 'تجهيز الطلبات' : 'استلام الفواتير'}</h1>
+    <div class="hint">${isOrder ? 'ارفع ملف PDF الطلبات من سلة، افتح الطلب وامسح كل قطعة تحطها فيه.' : 'ارفع فاتورة المورّد PDF، وامسح البضاعة اللي توصل وطابقها مع الفاتورة.'}</div>
+    <label class="big green" style="cursor:pointer">📄 رفع ملف PDF ${isOrder ? 'للطلبات' : 'للفاتورة'}<input type="file" id="fDoc" accept="application/pdf,.pdf" hidden></label>
+    ${isOrder ? '<button class="big" data-act="find-order">📷 امسح باركود الطلب لفتحه</button>' : ''}
+    ${list.map((d) => {
+      const ok = docComplete(d);
+      return `<div class="card" data-id="${d.id}"><div class="info" data-act="open-doc"><b>${isOrder ? '#' : ''}${esc(d.number || '—')}${d.customer ? ' • ' + esc(d.customer) : ''}</b><br><small>${docGot(d)} / ${docNeed(d)} قطعة • ${d.lines.length} صنف</small></div><span class="chip ${ok ? 'ok' : ''}">${ok ? 'مكتمل ✓' : 'قيد التجهيز'}</span><button class="x" data-act="del-doc">✕</button></div>`;
+    }).join('') || '<div class="hint">ما فيه ملفات بعد.</div>'}`;
+  $('#fDoc').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importDoc(f, type); };
+}
+
+async function importDoc(file, type) {
+  try {
+    busy('جاري قراءة الملف…');
+    const buf = await file.arrayBuffer();
+    const pages = await readPdf(buf, { images: type === 'order', onProgress: (i, n) => busy(`جاري قراءة الصفحة ${i} من ${n}…`) });
+    if (type === 'order') {
+      let added = 0, dups = 0, skipped = 0;
+      for (const p of pages) {
+        const o = parseOrderPage(p.items);
+        if (!o.lines.length) { skipped++; continue; }
+        if (o.number && S.docs.some((d) => d.type === 'order' && d.number === o.number)) { dups++; continue; }
+        const id = uid();
+        if (p.img) await dbSet('img:' + id, p.img);
+        S.docs.unshift({ id, type: 'order', number: o.number, customer: o.customer, lines: o.lines, created: Date.now() });
+        added++;
+      }
+      save(true);
+      busy();
+      render();
+      toast(`تمت إضافة ${added} طلب` + (dups ? ` • ${dups} مكرر` : '') + (skipped ? ` • ${skipped} صفحة ما قدرت أقرأها` : ''));
+    } else {
+      let lines = [], title = '', totalQty = null;
+      for (const p of pages) {
+        const r = parseInvoicePage(p.items);
+        lines = lines.concat(r.lines);
+        if (!title && r.title) title = r.title;
+        if (r.totalQty !== null) totalQty = r.totalQty;
+      }
+      busy();
+      if (!lines.length) { alert('ما قدرت أقرأ أصناف من هذي الفاتورة. ممكن شكلها مختلف — ارسلها لي وأضبط القراءة.'); return; }
+      S.docs.unshift({ id: uid(), type: 'invoice', number: title || file.name.replace(/\.pdf$/i, ''), customer: '', lines, totalQty, created: Date.now() });
+      save(true);
+      render();
+      toast(`تمت قراءة ${lines.length} صنف — راجعها قبل ما تبدأ`);
+    }
+  } catch (e) {
+    busy();
+    alert('صار خطأ في قراءة الملف: ' + (e && e.message ? e.message : e));
+  }
+}
+
+function viewDoc() {
+  const d = docById(S.openDoc);
+  if (!d) { S.openDoc = null; return render(); }
+  const need = docNeed(d), got = docGot(d), pct = need ? Math.round((got / need) * 100) : 0;
+  const warn = d.type === 'invoice' && d.totalQty !== null && d.totalQty !== undefined && d.totalQty !== need
+    ? `<div class="note">⚠️ مجموع الكميات اللي قرأتها (${need}) ما يطابق المكتوب في الفاتورة (${d.totalQty}). راجع الأصناف وعدّل اللي فيه غلط.</div>` : '';
+  $('#view').innerHTML = `
+    <button class="back" data-act="back-docs">← رجوع</button>
+    <h1>${d.type === 'order' ? '#' : 'فاتورة '}${esc(d.number || '—')}</h1>
+    ${d.customer ? `<div style="font-size:18px;font-weight:700">${esc(d.customer)}</div>` : ''}
+    <div class="stats">${got} / ${need} قطعة • ${pct}%</div>
+    <div class="progress"><i style="width:${pct}%"></i></div>
+    ${warn}
+    <button class="big green" data-act="scan-doc">📷 ${got ? 'كمّل المسح' : 'ابدأ المسح'}</button>
+    <div class="bar">
+      ${d.type === 'order' ? '<button class="ghost" data-act="show-img">🖼 صفحة الطلب الأصلية</button>' : '<button class="ghost" data-act="add-line">＋ إضافة صنف</button>'}
+      <button class="ghost" data-act="reset-doc">↺ تصفير</button>
+    </div>
+    ${d.lines.map((l, i) => {
+      const it = invItemByCode(l.code);
+      const nm = d.type === 'order' ? (it ? it.name : l.name || '') : l.name;
+      const sub = d.type === 'invoice' && it ? `<br><small>${esc(it.name)}</small>` : '';
+      const cls = l.got > l.need ? 'over' : l.got === l.need ? 'done' : '';
+      return `<div class="row ${cls}" data-i="${i}">
+        <div class="info" data-act="edit-line"><b>${esc(nm || l.code)}${!it ? '<span class="tag">غير موجود في الأصناف</span>' : ''}</b><small>${esc(l.code)}</small>${sub}</div>
+        <div class="qty"><button data-act="line-dec">−</button><span class="cnt ${l.got >= l.need ? 'ok' : ''}">${l.got}/${l.need}</span><button data-act="line-inc">+</button></div>
+      </div>`;
+    }).join('')}`;
+}
+
+function editLine(d, i) {
+  const l = i === null ? { code: '', name: '', need: 1, got: 0 } : d.lines[i];
+  const m = modal(`<h3>${i === null ? 'إضافة صنف' : 'تعديل البند'}</h3>
+    <label>الكود<input id="l_code" value="${esc(l.code)}"></label>
+    <label>الاسم<input id="l_name" value="${esc(l.name)}"></label>
+    <label>الكمية المطلوبة<input id="l_need" type="number" inputmode="numeric" value="${l.need}"></label>
+    <div class="btns"><button class="big green" id="l_ok">حفظ</button><button class="ghost" data-act="close-modal">إلغاء</button>${i !== null ? '<button class="red" id="l_del">حذف</button>' : ''}</div>`);
+  $('#l_ok', m).onclick = () => {
+    const code = normSku($('#l_code', m).value);
+    if (!code) { toast('اكتب الكود'); return; }
+    l.code = code;
+    l.name = $('#l_name', m).value.trim();
+    l.need = Math.max(0, parseFloat($('#l_need', m).value) || 0);
+    if (i === null) d.lines.push(l);
+    m.remove(); save(true); render();
+  };
+  const del = $('#l_del', m);
+  if (del) del.onclick = () => { if (!confirm('حذف هذا البند؟')) return; d.lines.splice(i, 1); m.remove(); save(true); render(); };
+}
+
+async function showImg(d) {
+  const img = await dbGet('img:' + d.id);
+  const m = modal(`<h3>صفحة الطلب الأصلية</h3>${img ? `<img class="prev" style="max-width:100%" src="${img}">` : '<div class="hint">الصورة غير متوفرة.</div>'}<div class="btns"><button class="ghost" data-act="close-modal">إغلاق</button></div>`);
+  return m;
+}
+
+/* ================= الملصقات ================= */
+function viewLabels() {
+  const total = S.queue.reduce((a, q) => a + q.copies, 0);
+  $('#view').innerHTML = `
+    <h1>طباعة الباركودات</h1>
+    <div class="hint">ملصق 50×20 مم. تسوي ملف PDF وترسله للكمبيوتر وتطبعه من طابعة Ezpos.</div>
+    <div class="bar"><input id="lq" placeholder="ابحث عن صنف لإضافته" value="${esc(S.lq)}"></div>
+    <div id="lres"></div>
+    <h3>قائمة الطباعة (${total} ملصق)</h3>
+    ${S.queue.map((q, i) => `<div class="row" data-qi="${i}"><div class="info"><b>${esc(q.name)}</b><small>${esc(q.sku)}</small></div><div class="qty"><button data-act="q-dec">−</button><span class="cnt">${q.copies}</span><button data-act="q-inc">+</button><button data-act="q-del">✕</button></div></div>`).join('') || '<div class="hint">القائمة فاضية — ابحث وأضف أصناف.</div>'}
+    ${S.queue.length ? '<div class="hint">معاينة أول ملصق:</div><img class="prev" id="prev"><button class="big green" data-act="make-pdf">🖨 إنشاء PDF وإرساله</button><button class="ghost" data-act="q-clear">مسح القائمة</button>' : ''}`;
+  renderLres();
+  if (S.queue.length) {
+    try { $('#prev').src = drawLabel(S.queue[0].sku, S.queue[0].name).toDataURL('image/png'); } catch (e) {}
+  }
+}
+function renderLres() {
+  const el = $('#lres');
+  if (!el) return;
+  const q = S.lq.trim().toLowerCase();
+  if (!q) { el.innerHTML = ''; return; }
+  const a = S.items.filter((i) => i.sku.includes(q) || i.name.toLowerCase().includes(q) || numKey(i.sku).includes(q)).slice(0, 15);
+  el.innerHTML = a.map((i) => `<div class="row" data-sku="${esc(i.sku)}" data-act="q-add"><div class="info"><b>${esc(i.name)}</b><small>${esc(i.sku)}</small></div><span class="chip">＋ إضافة</span></div>`).join('') || '<div class="hint">ما فيه نتائج.</div>';
+}
+
+/* ================= الإعدادات ================= */
+function viewSettings() {
+  const im = S.meta.import;
+  $('#view').innerHTML = `
+    <h1>الإعدادات</h1>
+    <div class="sec">
+      <h3>استيراد منتجات سلة</h3>
+      <div class="hint">ارفع ملف Excel اللي تصدّره من سلة. التحديث يحافظ على الكميات المعدودة والملاحظات.</div>
+      <label class="big green" style="cursor:pointer">📥 استيراد ملف المنتجات<input type="file" id="fSalla" accept=".xlsx,.xls" hidden></label>
+      ${im ? `<div class="hint">آخر استيراد: ${esc(im.date)} • ${im.count} صنف${im.dup ? ` • ${im.dup} سطر مكرر` : ''}</div>` : ''}
+      ${im && im.both && im.both.length ? `<div class="note">⚠️ هذي الأرقام موجودة تحت D وتحت B معاً: ${esc(im.both.join('، '))}. التطبيق بيسألك أي واحد تقصد وقت المسح.</div>` : ''}
+    </div>
+    <div class="sec">
+      <h3>الجرد</h3>
+      <button class="ghost" data-act="reset-counts">تصفير كل الكميات المعدودة</button>
+    </div>
+    <div class="sec">
+      <h3>حذف كل البيانات</h3>
+      <button class="red" data-act="wipe">حذف الأصناف والطلبات والفواتير</button>
+    </div>
+    <div class="hint">جارد 1.0 • كل البيانات محفوظة على جوالك فقط.</div>`;
+  $('#fSalla').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importSalla(f); };
+}
+
+async function importSalla(file) {
+  try {
+    busy('جاري قراءة ملف المنتجات…');
+    await new Promise((r) => setTimeout(r, 50));
+    const rows = readSheet(await file.arrayBuffer());
+    const { items, dupCount } = parseSallaRows(rows);
+    busy();
+    if (!items.length) { alert('ما لقيت أصناف فيها رمز SKU في الملف.'); return; }
+    const old = new Map(S.items.map((i) => [i.sku, i]));
+    const fresh = new Set(items.map((i) => i.sku));
+    for (const it of items) {
+      const o = old.get(it.sku);
+      if (o) { it.counted = o.counted; it.note = o.note; it.t = o.t; }
+    }
+    for (const o of S.items) if (o.custom && !fresh.has(o.sku)) items.push(o);
+    S.items = items;
+    buildIndex();
+    const both = [...numIndex.entries()].filter(([, v]) => v.length > 1).map(([k]) => k);
+    S.meta.import = { date: new Date().toLocaleString('ar-SA'), count: items.length, dup: dupCount, both };
+    save(true);
+    render();
+    toast(`تم استيراد ${items.length} صنف`);
+  } catch (e) {
+    busy();
+    alert('تعذّر قراءة الملف: ' + (e && e.message ? e.message : e));
+  }
+}
+
+/* ================= المسح بالكاميرا ================= */
+async function beginScan(mode, doc) {
+  if (scan) return;
+  unlockAudio();
+  scan = { mode, doc, seen: new Map(), history: [], lock: false, ov: null };
+  const ok = await startScanner(onRaw);
+  if (!ok) { scan = null; return; }
+  const ov = document.createElement('div');
+  ov.className = 'scan-ov barcode-scanner-modal';
+  const title = mode === 'inv' ? 'مسح الجرد' : mode === 'find' ? 'امسح باركود الطلب' : (doc.type === 'order' ? 'طلب #' : 'فاتورة ') + (doc.number || '');
+  ov.innerHTML = `
+    <div class="scan-top"><button data-act="stop-scan">✕ إنهاء</button><div>${esc(title)}</div></div>
+    <div class="scan-mid"><div id="flash" class="flash"></div></div>
+    <div class="scan-panel">
+      <div id="scMsg" class="sc-msg">وجّه الكاميرا على الباركود</div>
+      <div id="scSub" class="sc-sub">ارفع الكاميرا لحظة بين كل مسحة لنفس الصنف، أو استخدم زر ＋</div>
+      <div id="scList" class="sc-list"></div>
+      <div class="sc-actions">${mode === 'find' ? '' : '<button data-act="sc-undo">↩ تراجع</button>'}</div>
+    </div>`;
+  document.body.appendChild(ov);
+  scan.ov = ov;
+  if (mode === 'doc') refreshDocList();
+}
+
+async function endScan() {
+  if (!scan) return;
+  const ov = scan.ov;
+  scan = null;
+  await stopScanner();
+  if (ov) ov.remove();
+  document.querySelectorAll('.modal').forEach((m) => m.remove());
+  save(true);
+  render();
+}
+
+function setMsg(msg, sub, cls) {
+  if (!scan || !scan.ov) return;
+  const m = $('#scMsg', scan.ov);
+  m.textContent = msg;
+  m.className = 'sc-msg ' + (cls || '');
+  if (sub !== undefined) $('#scSub', scan.ov).textContent = sub;
+  const f = $('#flash', scan.ov);
+  f.className = 'flash ' + (cls || '');
+  clearTimeout(setMsg.t);
+  setMsg.t = setTimeout(() => { if (f) f.className = 'flash'; }, 700);
+}
+
+function refreshDocList() {
+  if (!scan || !scan.ov || scan.mode !== 'doc') return;
+  const d = scan.doc;
+  $('#scList', scan.ov).innerHTML = d.lines.map((l) => {
+    const it = invItemByCode(l.code);
+    const nm = d.type === 'order' ? (it ? it.name : l.code) : (l.name || l.code);
+    return `<div class="sc-line ${l.got > l.need ? 'over' : l.got === l.need ? 'done' : ''}"><span>${esc(nm)}</span><b>${l.got}/${l.need}</b></div>`;
+  }).join('');
+}
+
+function onRaw(raw) {
+  if (!scan || !scan.ov || scan.lock) return;
+  const now = Date.now();
+  const key = normSku(raw);
+  const last = scan.seen.get(key) || 0;
+  scan.seen.set(key, now);
+  if (now - last < COOL) return;
+  if (scan.mode === 'inv') invScan(raw);
+  else if (scan.mode === 'doc') docScan(raw);
+  else findScan(raw);
+}
+
+function invScan(raw) {
+  const r = resolveScan(raw, itemMap, numIndex);
+  if (r.status === 'found') return countItem(itemMap.get(r.sku));
+  if (r.status === 'ambiguous') return askAmbiguous(r, raw);
+  return askNew(r, raw);
+}
+
+function countItem(it) {
+  addCount(it, 1);
+  scan.history.push(it.sku);
+  const c = it.counted, e = it.expected;
+  if (c === e) { sounds.itemDone(); setMsg(it.name, `معدود ${c} من ${e} ✓ اكتمل`, 'ok'); }
+  else if (c > e) { sounds.warn(); setMsg(it.name, `زيادة: المعدود ${c} والنظام ${e}`, 'warn'); }
+  else { sounds.scan(); setMsg(it.name, `معدود ${c} من ${e}`, 'ok'); }
+}
+
+function lockPrompt(html, setup) {
+  scan.lock = true;
+  sounds.warn();
+  const m = modal(html);
+  const done = () => { m.remove(); if (scan) { scan.lock = false; scan.seen.forEach((v, k) => scan.seen.set(k, Date.now())); } };
+  setup(m, done);
+}
+
+function askAmbiguous(r, raw) {
+  const a = r.cands.map((s) => itemMap.get(s));
+  lockPrompt(`<h3>الرقم ${esc(r.number)} موجود تحت أكثر من حرف</h3><div class="hint">أي صنف تقصد؟</div>
+    ${a.map((it, i) => `<button class="big" data-c="${i}" style="text-align:right">${esc(it.sku)} — ${esc(it.name)}<br><small>النظام: ${it.expected} • المعدود: ${it.counted}</small></button>`).join('')}
+    <button class="ghost" id="amb_x">تجاهل</button>`, (m, done) => {
+    m.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { const it = a[+b.dataset.c]; done(); countItem(it); }));
+    $('#amb_x', m).onclick = done;
+  });
+}
+
+function askNew(r, raw) {
+  let letter = r.letter ? r.letter : '';
+  const need6 = r.number.length === 6;
+  lockPrompt(`<h3>باركود جديد</h3><div class="hint">الرقم <b>${esc(r.raw)}</b> مو موجود في الأصناف.</div>
+    ${need6 ? `<div class="pick"><button data-l="d">D</button><button data-l="b">B</button></div>` : ''}
+    <label>اسم الصنف<input id="n_name" placeholder="اكتب الاسم"></label>
+    <div class="btns"><button class="big green" id="n_ok">إضافة وعدّ</button><button class="ghost" id="n_x">تجاهل</button></div>`, (m, done) => {
+    const paint = () => m.querySelectorAll('[data-l]').forEach((b) => b.classList.toggle('on', b.dataset.l === letter));
+    m.querySelectorAll('[data-l]').forEach((b) => (b.onclick = () => { letter = b.dataset.l; paint(); }));
+    paint();
+    $('#n_x', m).onclick = done;
+    $('#n_ok', m).onclick = () => {
+      if (need6 && !letter) { toast('اختر D أو B'); return; }
+      const name = $('#n_name', m).value.trim() || 'صنف جديد ' + r.number;
+      const sku = need6 ? letter + r.number : normSku(r.raw);
+      if (!itemMap.has(sku)) {
+        S.items.push({ sku, name, expected: 0, counted: 0, note: '', dup: false, custom: true, t: true });
+        buildIndex();
+      }
+      done();
+      countItem(itemMap.get(sku));
+    };
+    setTimeout(() => $('#n_name', m).focus(), 100);
+  });
+}
+
+function docScan(raw) {
+  const d = scan.doc;
+  const m = matchLine(raw, d.lines);
+  if (!m) {
+    sounds.error();
+    setMsg('✗ ليست من هذا ' + (d.type === 'order' ? 'الطلب' : 'الفاتورة'), `الباركود: ${String(raw).trim()}`, 'bad');
+    return;
+  }
+  const l = d.lines[m.index];
+  const it = invItemByCode(l.code);
+  const nm = d.type === 'order' ? (it ? it.name : l.code) : (l.name || l.code);
+  if (m.over) {
+    sounds.error();
+    setMsg('✗ زيادة: ' + nm, `اكتملت الكمية (${l.need}) — لا تحط قطعة زيادة`, 'bad');
+    return;
+  }
+  l.got++;
+  scan.history.push(m.index);
+  const all = docComplete(d);
+  if (all) { sounds.allDone(); setMsg('✓ اكتمل ' + (d.type === 'order' ? 'الطلب' : 'استلام الفاتورة'), 'كل الأصناف مطابقة. اضغط إنهاء.', 'ok'); }
+  else if (l.got === l.need) { sounds.itemDone(); setMsg('✓ ' + nm, `اكتمل: ${l.got} من ${l.need}`, 'ok'); }
+  else { sounds.scan(); setMsg(nm, `${l.got} من ${l.need}`, 'ok'); }
+  save();
+  refreshDocList();
+}
+
+async function findScan(raw) {
+  const n = String(raw).replace(/\D/g, '');
+  const d = S.docs.find((x) => x.type === 'order' && x.number === n);
+  if (!d) { sounds.error(); setMsg('✗ ما لقيت هذا الطلب', 'ارفع ملف PDF الطلبات أول', 'bad'); return; }
+  sounds.itemDone();
+  await endScan();
+  S.tab = 'orders';
+  S.openDoc = d.id;
+  render();
+  beginScan('doc', d);
+}
+
+function undo() {
+  if (!scan || !scan.history.length) return;
+  const h = scan.history.pop();
+  if (scan.mode === 'inv') {
+    const it = itemMap.get(h);
+    if (it) { addCount(it, -1); setMsg('تراجع: ' + it.name, `المعدود ${it.counted}`, 'warn'); }
+  } else {
+    const l = scan.doc.lines[h];
+    if (l && l.got > 0) { l.got--; save(); refreshDocList(); setMsg('تراجع', `${l.got} من ${l.need}`, 'warn'); }
+  }
+}
+
+/* ================= الأحداث ================= */
+document.addEventListener('click', async (e) => {
+  const tabBtn = e.target.closest('[data-tab]');
+  if (tabBtn) { S.tab = tabBtn.dataset.tab; S.openDoc = null; render(); return; }
+  const f = e.target.closest('[data-filter]');
+  if (f) { S.filter = f.dataset.filter; viewInv(); return; }
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  const rowSku = el.closest('[data-sku]') && el.closest('[data-sku]').dataset.sku;
+  const doc = S.openDoc ? docById(S.openDoc) : null;
+  const li = el.closest('[data-i]') ? +el.closest('[data-i]').dataset.i : null;
+  const qi = el.closest('[data-qi]') ? +el.closest('[data-qi]').dataset.qi : null;
+
+  switch (act) {
+    case 'close-modal': el.closest('.modal').remove(); break;
+    case 'scan-inv':
+      if (!S.items.length) { toast('استورد ملف المنتجات أول من الإعدادات'); break; }
+      beginScan('inv'); break;
+    case 'inc': { const it = itemMap.get(rowSku); if (it) { addCount(it, 1); renderList(); } break; }
+    case 'dec': { const it = itemMap.get(rowSku); if (it) { addCount(it, -1); renderList(); } break; }
+    case 'edit': editItem(rowSku); break;
+    case 'export':
+      try { busy('جاري تجهيز الملف…'); await exportCount(S.items); } catch (err) { alert('تعذّر التصدير: ' + (err.message || err)); } finally { busy(); }
+      break;
+    case 'open-doc': S.openDoc = el.closest('[data-id]').dataset.id; render(); break;
+    case 'del-doc': {
+      const id = el.closest('[data-id]').dataset.id;
+      if (confirm('حذف هذا من القائمة؟')) { S.docs = S.docs.filter((d) => d.id !== id); dbDel('img:' + id); save(true); render(); }
+      break;
+    }
+    case 'back-docs': S.openDoc = null; render(); break;
+    case 'find-order': beginScan('find'); break;
+    case 'scan-doc': if (doc) beginScan('doc', doc); break;
+    case 'show-img': if (doc) showImg(doc); break;
+    case 'add-line': if (doc) editLine(doc, null); break;
+    case 'edit-line': if (doc && li !== null) editLine(doc, li); break;
+    case 'line-inc': if (doc && li !== null) { doc.lines[li].got++; save(); viewDoc(); } break;
+    case 'line-dec': if (doc && li !== null && doc.lines[li].got > 0) { doc.lines[li].got--; save(); viewDoc(); } break;
+    case 'reset-doc': if (doc && confirm('تصفير المسح لهذا الملف؟')) { doc.lines.forEach((l) => (l.got = 0)); save(true); viewDoc(); } break;
+    case 'q-add': {
+      const it = itemMap.get(rowSku);
+      if (it) {
+        const q = S.queue.find((x) => x.sku === it.sku);
+        if (q) q.copies++; else S.queue.push({ sku: it.sku, name: it.name, copies: 1 });
+        S.lq = ''; save(); viewLabels();
+      }
+      break;
+    }
+    case 'q-inc': S.queue[qi].copies++; save(); viewLabels(); break;
+    case 'q-dec': S.queue[qi].copies = Math.max(1, S.queue[qi].copies - 1); save(); viewLabels(); break;
+    case 'q-del': S.queue.splice(qi, 1); save(); viewLabels(); break;
+    case 'q-clear': S.queue = []; save(); viewLabels(); break;
+    case 'make-pdf':
+      try {
+        busy('جاري إنشاء ملف الملصقات…');
+        await new Promise((r) => setTimeout(r, 50));
+        const b64 = buildLabelsPdf(S.queue);
+        await saveAndShare('guard-labels.pdf', b64, 'ملصقات الباركود');
+      } catch (err) { alert('تعذّر إنشاء الملف: ' + (err.message || err)); } finally { busy(); }
+      break;
+    case 'reset-counts':
+      if (confirm('تصفير كل الكميات المعدودة؟')) { S.items.forEach((i) => { i.counted = 0; i.t = false; }); save(true); toast('تم التصفير'); }
+      break;
+    case 'wipe':
+      if (confirm('حذف كل الأصناف والطلبات والفواتير؟ ما يمكن التراجع.')) {
+        S.items = []; S.docs = []; S.meta = {}; S.queue = []; buildIndex(); save(true); render(); toast('تم الحذف');
+      }
+      break;
+    case 'stop-scan': endScan(); break;
+    case 'sc-undo': undo(); break;
+  }
+});
+
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'q') { S.q = e.target.value; renderList(); }
+  else if (e.target.id === 'lq') { S.lq = e.target.value; renderLres(); }
+});
+
+try {
+  CapApp.addListener('backButton', () => {
+    if (scan) { endScan(); return; }
+    const ms = document.querySelectorAll('.modal');
+    if (ms.length) { ms[ms.length - 1].remove(); return; }
+    if (S.openDoc) { S.openDoc = null; render(); return; }
+    if (S.tab !== 'inv') { S.tab = 'inv'; render(); return; }
+    CapApp.exitApp();
+  });
+} catch (e) {}
+
+(async function init() {
+  try {
+    const st = await dbGet('state');
+    if (st) { S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; }
+  } catch (e) {}
+  buildIndex();
+  render();
+})();

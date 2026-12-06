@@ -1,0 +1,52 @@
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import * as XLSX from 'xlsx';
+
+export async function saveAndShare(filename, base64, title) {
+  if (Capacitor.isNativePlatform()) {
+    const r = await Filesystem.writeFile({ path: filename, data: base64, directory: Directory.Cache });
+    await Share.share({ title: title || filename, files: [r.uri] });
+  } else {
+    const a = document.createElement('a');
+    a.href = 'data:application/octet-stream;base64,' + base64;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+}
+
+export function readSheet(buf) {
+  const wb = XLSX.read(buf, { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  return XLSX.utils.sheet_to_json(ws, { defval: '' });
+}
+
+function sheet(rows) {
+  const ws = XLSX.utils.json_to_sheet(rows);
+  return ws;
+}
+
+export async function exportCount(items) {
+  const touched = items.filter((i) => i.t || i.counted > 0);
+  const untouched = items.filter((i) => !(i.t || i.counted > 0) && i.expected > 0);
+  const report = touched.map((i) => ({
+    'الصنف': i.name,
+    'الكود': i.sku,
+    'الكمية في النظام': i.expected,
+    'الكمية المعدودة': i.counted,
+    'الفرق': i.counted - i.expected,
+    'ملاحظة': i.note || '',
+  }));
+  const notCounted = untouched.map((i) => ({ 'الصنف': i.name, 'الكود': i.sku, 'الكمية في النظام': i.expected }));
+  const forSalla = touched.map((i) => ({ 'رمز المنتج sku': i.sku, 'الكمية المتوفرة': i.counted }));
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, sheet(report.length ? report : [{ 'الصنف': '' }]), 'الفروقات');
+  XLSX.utils.book_append_sheet(wb, sheet(notCounted.length ? notCounted : [{ 'الصنف': '' }]), 'غير معدود');
+  XLSX.utils.book_append_sheet(wb, sheet(forSalla.length ? forSalla : [{ 'رمز المنتج sku': '' }]), 'كميات للتحديث');
+  const b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
+  const d = new Date().toISOString().slice(0, 10);
+  await saveAndShare(`guard-count-${d}.xlsx`, b64, 'نتيجة الجرد');
+}
