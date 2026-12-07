@@ -17,6 +17,19 @@ export async function saveAndShare(filename, base64, title) {
   }
 }
 
+export async function saveAndShareMany(files, title) {
+  if (Capacitor.isNativePlatform()) {
+    const uris = [];
+    for (const f of files) {
+      const r = await Filesystem.writeFile({ path: f.name, data: f.base64, directory: Directory.Cache });
+      uris.push(r.uri);
+    }
+    await Share.share({ title: title || 'ملصقات', files: uris });
+  } else {
+    for (const f of files) await saveAndShare(f.name, f.base64, title);
+  }
+}
+
 export function readSheet(buf) {
   const wb = XLSX.read(buf, { type: 'array' });
   const ws = wb.Sheets[wb.SheetNames[0]];

@@ -81,3 +81,8 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 #busy { position: fixed; inset: 0; background: rgba(255,255,255,.88); z-index: 90; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 700; text-align: center; padding: 20px; }
 #busy[hidden], #toast[hidden] { display: none; }
 #toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 999px; z-index: 95; font-size: 14px; max-width: 90%; text-align: center; }
+
+.mult { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+.mult span { font-size: 13px; opacity: .85; white-space: nowrap; }
+.mult button { flex: 1; border: 0; border-radius: 10px; padding: 12px 0; font-size: 18px; font-weight: 800; background: var(--g); color: #fff; }
+.mult button:disabled { background: #334155; opacity: .45; }

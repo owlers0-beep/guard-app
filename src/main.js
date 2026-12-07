@@ -6,8 +6,8 @@ import { esc, normSku, numKey, resolveScan, matchLine } from './util.js';
 import { parseSallaRows, parseOrderPage, parseInvoicePage } from './parsers.js';
 import { readPdf } from './pdfio.js';
 import { startScanner, stopScanner } from './scanner.js';
-import { readSheet, exportCount, saveAndShare } from './io.js';
-import { buildLabelsPdf, drawLabel } from './labels.js';
+import { readSheet, exportCount, saveAndShare, saveAndShareMany } from './io.js';
+import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 
 /* ================= الحالة ================= */
 const S = { items: [], docs: [], meta: {}, queue: [], tab: 'inv', filter: 'all', q: '', lq: '', openDoc: null };
@@ -291,10 +291,10 @@ function viewLabels() {
     <div id="lres"></div>
     <h3>قائمة الطباعة (${total} ملصق)</h3>
     ${S.queue.map((q, i) => `<div class="row" data-qi="${i}"><div class="info"><b>${esc(q.name)}</b><small>${esc(q.sku)}</small></div><div class="qty"><button data-act="q-dec">−</button><span class="cnt">${q.copies}</span><button data-act="q-inc">+</button><button data-act="q-del">✕</button></div></div>`).join('') || '<div class="hint">القائمة فاضية — ابحث وأضف أصناف.</div>'}
-    ${S.queue.length ? '<div class="hint">معاينة أول ملصق:</div><img class="prev" id="prev"><button class="big green" data-act="make-pdf">🖨 إنشاء PDF وإرساله</button><button class="ghost" data-act="q-clear">مسح القائمة</button>' : ''}`;
+    ${S.queue.length ? '<div class="hint">معاينة أول ملصق:</div><img class="prev" id="prev"><button class="big green" data-act="make-pdf">📄 إنشاء PDF وإرساله</button><button class="big" data-act="make-png">🖼 تصدير كصور PNG</button><button class="ghost" data-act="q-clear">مسح القائمة</button>' : ''}`;
   renderLres();
   if (S.queue.length) {
-    try { $('#prev').src = drawLabel(S.queue[0].sku, S.queue[0].name).toDataURL('image/png'); } catch (e) {}
+    drawLabel(S.queue[0].sku, S.queue[0].name).then((c) => { const el = $('#prev'); if (el) el.src = c.toDataURL('image/png'); }).catch(() => {});
   }
 }
 function renderLres() {
@@ -362,7 +362,7 @@ async function importSalla(file) {
 async function beginScan(mode, doc) {
   if (scan) return;
   unlockAudio();
-  scan = { mode, doc, seen: new Map(), history: [], lock: false, ov: null };
+  scan = { mode, doc, seen: new Map(), history: [], lock: false, ov: null, last: null, multDone: false };
   const ok = await startScanner(onRaw);
   if (!ok) { scan = null; return; }
   const ov = document.createElement('div');
@@ -375,6 +375,7 @@ async function beginScan(mode, doc) {
       <div id="scMsg" class="sc-msg">وجّه الكاميرا على الباركود</div>
       <div id="scSub" class="sc-sub">ارفع الكاميرا لحظة بين كل مسحة لنفس الصنف، أو استخدم زر ＋</div>
       <div id="scList" class="sc-list"></div>
+      ${mode === 'inv' ? '<div class="mult"><span>ضرب آخر صنف:</span>' + [2, 3, 4, 5, 6].map((n) => `<button data-act="mult" data-n="${n}" disabled>×${n}</button>`).join('') + '</div>' : ''}
       <div class="sc-actions">${mode === 'find' ? '' : '<button data-act="sc-undo">↩ تراجع</button>'}</div>
     </div>`;
   document.body.appendChild(ov);
@@ -434,13 +435,42 @@ function invScan(raw) {
   return askNew(r, raw);
 }
 
-function countItem(it) {
-  addCount(it, 1);
-  scan.history.push(it.sku);
+function feedback(it, pre) {
   const c = it.counted, e = it.expected;
-  if (c === e) { sounds.itemDone(); setMsg(it.name, `معدود ${c} من ${e} ✓ اكتمل`, 'ok'); }
-  else if (c > e) { sounds.warn(); setMsg(it.name, `زيادة: المعدود ${c} والنظام ${e}`, 'warn'); }
-  else { sounds.scan(); setMsg(it.name, `معدود ${c} من ${e}`, 'ok'); }
+  const p = pre ? pre + ' → ' : '';
+  if (c === e) { sounds.itemDone(); setMsg(it.name, `${p}معدود ${c} من ${e} ✓ اكتمل`, 'ok'); }
+  else if (c > e) { sounds.warn(); setMsg(it.name, `${p}زيادة: المعدود ${c} والنظام ${e}`, 'warn'); }
+  else { sounds.scan(); setMsg(it.name, `${p}معدود ${c} من ${e}`, 'ok'); }
+}
+
+function countItem(it) {
+  const prev = it.counted;
+  addCount(it, 1);
+  scan.history.push({ sku: it.sku, prev });
+  scan.last = it.sku;
+  scan.multDone = false;
+  feedback(it);
+  updateMult();
+}
+
+// ضرب عدد آخر صنف ممسوح فقط (مرة وحدة). أي مسحة بعدها تزيد واحد بس.
+function multiplyLast(n) {
+  if (!scan || scan.mode !== 'inv' || !scan.last || scan.multDone) return;
+  const it = itemMap.get(scan.last);
+  if (!it || it.counted < 1) return;
+  const prev = it.counted;
+  it.counted = prev * n;
+  it.t = true;
+  save();
+  scan.history.push({ sku: it.sku, prev });
+  scan.multDone = true;
+  feedback(it, `×${n}`);
+  updateMult();
+}
+
+function updateMult() {
+  if (!scan || !scan.ov) return;
+  scan.ov.querySelectorAll('.mult button').forEach((b) => { b.disabled = !scan.last || scan.multDone; });
 }
 
 function lockPrompt(html, setup) {
@@ -529,8 +559,16 @@ function undo() {
   if (!scan || !scan.history.length) return;
   const h = scan.history.pop();
   if (scan.mode === 'inv') {
-    const it = itemMap.get(h);
-    if (it) { addCount(it, -1); setMsg('تراجع: ' + it.name, `المعدود ${it.counted}`, 'warn'); }
+    const it = itemMap.get(h.sku);
+    if (it) {
+      it.counted = h.prev;
+      it.t = true;
+      save();
+      scan.last = it.sku;
+      scan.multDone = false;
+      updateMult();
+      setMsg('تراجع: ' + it.name, `المعدود ${it.counted}`, 'warn');
+    }
   } else {
     const l = scan.doc.lines[h];
     if (l && l.got > 0) { l.got--; save(); refreshDocList(); setMsg('تراجع', `${l.got} من ${l.need}`, 'warn'); }
@@ -594,9 +632,17 @@ document.addEventListener('click', async (e) => {
       try {
         busy('جاري إنشاء ملف الملصقات…');
         await new Promise((r) => setTimeout(r, 50));
-        const b64 = buildLabelsPdf(S.queue);
+        const b64 = await buildLabelsPdf(S.queue);
         await saveAndShare('guard-labels.pdf', b64, 'ملصقات الباركود');
       } catch (err) { alert('تعذّر إنشاء الملف: ' + (err.message || err)); } finally { busy(); }
+      break;
+    case 'make-png':
+      try {
+        busy('جاري إنشاء الصور…');
+        await new Promise((r) => setTimeout(r, 50));
+        const files = await buildLabelPngs(S.queue);
+        await saveAndShareMany(files, 'ملصقات الباركود');
+      } catch (err) { alert('تعذّر إنشاء الصور: ' + (err.message || err)); } finally { busy(); }
       break;
     case 'reset-counts':
       if (confirm('تصفير كل الكميات المعدودة؟')) { S.items.forEach((i) => { i.counted = 0; i.t = false; }); save(true); toast('تم التصفير'); }
@@ -608,6 +654,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'stop-scan': endScan(); break;
     case 'sc-undo': undo(); break;
+    case 'mult': multiplyLast(+el.dataset.n); break;
   }
 });
 

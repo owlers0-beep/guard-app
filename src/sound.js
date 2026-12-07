@@ -24,10 +24,12 @@ function tone(freq, start, dur, type = 'sine', vol = 0.4) {
 }
 export function unlockAudio() { try { ac(); } catch (e) {} }
 export function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
+// صوت المسح الأساسي: بيب قوي وحاد (موجة مربعة، أعلى مستوى)
+function beep() { tone(2400, 0, 0.14, 'square', 1.0); }
 export const sounds = {
-  scan() { tone(1200, 0, 0.09); buzz(30); },                       // مسحة عادية
-  itemDone() { tone(880, 0, 0.12); tone(1320, 0.13, 0.22); buzz([40, 40, 40]); }, // اكتمل عدد الصنف
-  allDone() { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.15, 0.28)); buzz([80, 60, 80, 60, 160]); }, // انتهى الطلب/الفاتورة
-  error() { tone(200, 0, 0.28, 'sawtooth', 0.5); tone(150, 0.3, 0.4, 'sawtooth', 0.5); buzz([200, 80, 200]); }, // غلط
-  warn() { tone(440, 0, 0.18, 'square', 0.3); tone(440, 0.25, 0.18, 'square', 0.3); buzz([100, 60, 100]); },   // زيادة عن النظام
+  scan() { beep(); buzz(40); },                                                        // مسحة عادية
+  itemDone() { beep(); tone(1760, 0.18, 0.12, 'square', 0.9); tone(2640, 0.32, 0.25, 'square', 0.9); buzz([40, 40, 40]); }, // اكتمل عدد الصنف
+  allDone() { beep(); [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.18 + i * 0.15, 0.28, 'square', 0.8)); buzz([80, 60, 80, 60, 160]); }, // انتهى الطلب/الفاتورة
+  error() { tone(200, 0, 0.28, 'sawtooth', 0.9); tone(150, 0.3, 0.4, 'sawtooth', 0.9); buzz([200, 80, 200]); }, // غلط
+  warn() { beep(); tone(500, 0.18, 0.2, 'square', 0.9); tone(500, 0.44, 0.2, 'square', 0.9); buzz([100, 60, 100]); }, // زيادة عن النظام
 };
