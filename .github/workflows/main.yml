@@ -15,10 +15,29 @@ jobs:
         with:
           node-version: 20
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Gradle mirror (avoid 429 Too Many Requests)
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/init.gradle <<'EOF2'
+          gradle.allprojects { project ->
+            project.buildscript.repositories { maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+            project.repositories { maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' } }
+          }
+          EOF2
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: gradle-${{ runner.os }}-
 
       - name: Install
         run: npm install
@@ -35,11 +54,16 @@ jobs:
       - name: Sync
         run: npx cap sync android
 
-      - name: Build APK
+      - name: Build APK (with retries)
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon && exit 0
+            echo "Attempt $i failed, retrying in 45s..."
+            sleep 45
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
