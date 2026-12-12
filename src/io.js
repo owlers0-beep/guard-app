@@ -8,13 +8,26 @@ export async function saveAndShare(filename, base64, title) {
     const r = await Filesystem.writeFile({ path: filename, data: base64, directory: Directory.Cache });
     await Share.share({ title: title || filename, files: [r.uri] });
   } else {
+    const bin = atob(base64);
+    const arr = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+    const url = URL.createObjectURL(new Blob([arr]));
     const a = document.createElement('a');
-    a.href = 'data:application/octet-stream;base64,' + base64;
+    a.href = url;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
   }
+}
+
+// نص (UTF-8) إلى base64
+export function strToB64(str) {
+  const bytes = new TextEncoder().encode(str);
+  let s = '';
+  for (let k = 0; k < bytes.length; k += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(k, k + 0x8000));
+  return btoa(s);
 }
 
 export async function saveAndShareMany(files, title) {
@@ -26,7 +39,7 @@ export async function saveAndShareMany(files, title) {
     }
     await Share.share({ title: title || 'ملصقات', files: uris });
   } else {
-    for (const f of files) await saveAndShare(f.name, f.base64, title);
+    for (const f of files) { await saveAndShare(f.name, f.base64, title); await new Promise((r) => setTimeout(r, 250)); }
   }
 }
 

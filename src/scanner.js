@@ -7,10 +7,7 @@ let active = false;
 export const isNative = () => Capacitor.isNativePlatform();
 
 export async function startScanner(onCode) {
-  if (!isNative()) {
-    alert('المسح بالكاميرا يشتغل داخل التطبيق على الجوال فقط.');
-    return false;
-  }
+  if (!isNative()) return true; // نسخة الموقع: الأكواد تجي من قارئ USB أو من الكتابة (الكاميرا لاحقاً)
   const perm = await BarcodeScanner.requestPermissions();
   if (perm.camera !== 'granted' && perm.camera !== 'limited') {
     alert('لازم تسمح للتطبيق باستخدام الكاميرا من إعدادات الجوال.');

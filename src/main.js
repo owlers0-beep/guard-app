@@ -5,8 +5,8 @@ import { sounds, unlockAudio } from './sound.js';
 import { esc, normSku, numKey, resolveScan, matchLine } from './util.js';
 import { parseSallaRows, parseOrderPage, parseInvoicePage } from './parsers.js';
 import { readPdf } from './pdfio.js';
-import { startScanner, stopScanner } from './scanner.js';
-import { readSheet, exportCount, saveAndShare, saveAndShareMany } from './io.js';
+import { startScanner, stopScanner, isNative } from './scanner.js';
+import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64 } from './io.js';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 
 /* ================= الحالة ================= */
@@ -14,6 +14,7 @@ const S = { items: [], docs: [], meta: {}, queue: [], tab: 'inv', filter: 'all',
 let itemMap = new Map();
 let numIndex = new Map();
 let scan = null;
+const SC = isNative() ? '📷' : '⌨';
 const COOL = 900; // نفس الباركود ما يتعدّ مرة ثانية إلا بعد ما يغيب عن الكاميرا ~ ثانية
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -90,7 +91,7 @@ function viewInv() {
     <h1>الجرد</h1>
     <div class="stats">${touched} صنف معدود من ${total} • مجموع القطع المعدودة ${sum}</div>
     ${total ? '' : '<div class="empty">ما فيه أصناف بعد. روح للإعدادات ⚙️ واستورد ملف المنتجات من سلة.</div>'}
-    <button class="big green" data-act="scan-inv">📷 ابدأ مسح الجرد</button>
+    <button class="big green" data-act="scan-inv">${SC} ابدأ مسح الجرد</button>
     <div class="bar"><input id="q" placeholder="ابحث بالاسم أو الكود" value="${esc(S.q)}"><button class="ghost" data-act="export">⬇ Excel</button></div>
     <div class="chips">
       ${[['all', 'الكل'], ['counted', 'المعدود'], ['diff', 'فيه فرق']].map(([k, t]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${t}</button>`).join('')}
@@ -176,7 +177,7 @@ function viewDocs(type) {
     <h1>${isOrder ? 'تجهيز الطلبات' : 'استلام الفواتير'}</h1>
     <div class="hint">${isOrder ? 'ارفع ملف PDF الطلبات من سلة، افتح الطلب وامسح كل قطعة تحطها فيه.' : 'ارفع فاتورة المورّد PDF، وامسح البضاعة اللي توصل وطابقها مع الفاتورة.'}</div>
     <label class="big green" style="cursor:pointer">📄 رفع ملف PDF ${isOrder ? 'للطلبات' : 'للفاتورة'}<input type="file" id="fDoc" accept="application/pdf,.pdf" hidden></label>
-    ${isOrder ? '<button class="big" data-act="find-order">📷 امسح باركود الطلب لفتحه</button>' : ''}
+    ${isOrder ? `<button class="big" data-act="find-order">${SC} امسح باركود الطلب لفتحه</button>` : ''}
     ${list.map((d) => {
       const ok = docComplete(d);
       return `<div class="card" data-id="${d.id}"><div class="info" data-act="open-doc"><b>${isOrder ? '#' : ''}${esc(d.number || '—')}${d.customer ? ' • ' + esc(d.customer) : ''}</b><br><small>${docGot(d)} / ${docNeed(d)} قطعة • ${d.lines.length} صنف</small></div><span class="chip ${ok ? 'ok' : ''}">${ok ? 'مكتمل ✓' : 'قيد التجهيز'}</span><button class="x" data-act="del-doc">✕</button></div>`;
@@ -238,7 +239,7 @@ function viewDoc() {
     <div class="stats">${got} / ${need} قطعة • ${pct}%</div>
     <div class="progress"><i style="width:${pct}%"></i></div>
     ${warn}
-    <button class="big green" data-act="scan-doc">📷 ${got ? 'كمّل المسح' : 'ابدأ المسح'}</button>
+    <button class="big green" data-act="scan-doc">${SC} ${got ? 'كمّل المسح' : 'ابدأ المسح'}</button>
     <div class="bar">
       ${d.type === 'order' ? '<button class="ghost" data-act="show-img">🖼 صفحة الطلب الأصلية</button>' : '<button class="ghost" data-act="add-line">＋ إضافة صنف</button>'}
       <button class="ghost" data-act="reset-doc">↺ تصفير</button>
@@ -319,6 +320,12 @@ function viewSettings() {
       ${im && im.both && im.both.length ? `<div class="note">⚠️ هذي الأرقام موجودة تحت D وتحت B معاً: ${esc(im.both.join('، '))}. التطبيق بيسألك أي واحد تقصد وقت المسح.</div>` : ''}
     </div>
     <div class="sec">
+      <h3>نسخة احتياطية</h3>
+      <div class="hint">انقل بياناتك بين الجوال والكمبيوتر: الأصناف والكميات المعدودة والطلبات والفواتير.</div>
+      <button class="big" data-act="backup-export">⬆ تصدير نسخة احتياطية</button>
+      <label class="big" style="cursor:pointer">⬇ استيراد نسخة احتياطية<input type="file" id="fBackup" accept=".json,application/json" hidden></label>
+    </div>
+    <div class="sec">
       <h3>الجرد</h3>
       <button class="ghost" data-act="reset-counts">تصفير كل الكميات المعدودة</button>
     </div>
@@ -326,8 +333,48 @@ function viewSettings() {
       <h3>حذف كل البيانات</h3>
       <button class="red" data-act="wipe">حذف الأصناف والطلبات والفواتير</button>
     </div>
-    <div class="hint">جارد 1.0 • كل البيانات محفوظة على جوالك فقط.</div>`;
+    <div class="hint">جارد 1.1 • كل البيانات محفوظة على جهازك فقط.</div>`;
   $('#fSalla').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importSalla(f); };
+  $('#fBackup').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
+}
+
+async function exportBackup() {
+  try {
+    busy('جاري تجهيز النسخة الاحتياطية…');
+    await new Promise((r) => setTimeout(r, 50));
+    const images = {};
+    for (const d of S.docs) {
+      if (d.type === 'order') { const im = await dbGet('img:' + d.id); if (im) images[d.id] = im; }
+    }
+    const data = { app: 'guard', v: 1, date: new Date().toISOString(), state: { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue }, images };
+    await saveAndShare(`guard-backup-${new Date().toISOString().slice(0, 10)}.json`, strToB64(JSON.stringify(data)), 'نسخة جارد الاحتياطية');
+  } catch (e) {
+    alert('تعذّر تصدير النسخة: ' + (e && e.message ? e.message : e));
+  } finally { busy(); }
+}
+
+async function importBackup(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch (e) { alert('هذا الملف مو نسخة احتياطية صالحة.'); return; }
+  if (!data || data.app !== 'guard' || !data.state) { alert('هذا الملف مو نسخة احتياطية من جارد.'); return; }
+  const st = data.state;
+  if (!confirm(`استيراد النسخة يستبدل كل البيانات الحالية.\nالنسخة فيها ${(st.items || []).length} صنف و${(st.docs || []).length} طلب/فاتورة. تكمّل؟`)) return;
+  try {
+    busy('جاري الاستيراد…');
+    S.items = st.items || [];
+    S.docs = st.docs || [];
+    S.meta = st.meta || {};
+    S.queue = st.queue || [];
+    for (const [id, img] of Object.entries(data.images || {})) await dbSet('img:' + id, img);
+    buildIndex();
+    save(true);
+    busy();
+    render();
+    toast('تم استيراد النسخة الاحتياطية');
+  } catch (e) {
+    busy();
+    alert('تعذّر الاستيراد: ' + (e && e.message ? e.message : e));
+  }
 }
 
 async function importSalla(file) {
@@ -365,8 +412,9 @@ async function beginScan(mode, doc) {
   scan = { mode, doc, seen: new Map(), history: [], lock: false, ov: null, last: null, multDone: false };
   const ok = await startScanner(onRaw);
   if (!ok) { scan = null; return; }
+  scan.kb = !isNative();
   const ov = document.createElement('div');
-  ov.className = 'scan-ov barcode-scanner-modal';
+  ov.className = 'scan-ov barcode-scanner-modal' + (scan.kb ? ' web' : '');
   const title = mode === 'inv' ? 'مسح الجرد' : mode === 'find' ? 'امسح باركود الطلب' : (doc.type === 'order' ? 'طلب #' : 'فاتورة ') + (doc.number || '');
   ov.innerHTML = `
     <div class="scan-top"><button data-act="stop-scan">✕ إنهاء</button><div>${esc(title)}</div></div>
@@ -374,12 +422,21 @@ async function beginScan(mode, doc) {
     <div class="scan-panel">
       <div id="scMsg" class="sc-msg">وجّه الكاميرا على الباركود</div>
       <div id="scSub" class="sc-sub">ارفع الكاميرا لحظة بين كل مسحة لنفس الصنف، أو استخدم زر ＋</div>
+      ${scan.kb ? '<div class="kb"><input id="kbIn" placeholder="امسح بقارئ USB أو اكتب الكود ثم Enter" autocomplete="off"><button data-act="kb-go">إدخال</button></div>' : ''}
       <div id="scList" class="sc-list"></div>
       ${mode === 'inv' ? '<div class="mult"><span>ضرب آخر صنف:</span>' + [2, 3, 4, 5, 6].map((n) => `<button data-act="mult" data-n="${n}" disabled>×${n}</button>`).join('') + '</div>' : ''}
       <div class="sc-actions">${mode === 'find' ? '' : '<button data-act="sc-undo">↩ تراجع</button>'}</div>
     </div>`;
   document.body.appendChild(ov);
   scan.ov = ov;
+  if (scan.kb) {
+    const inp = $('#kbIn', ov);
+    const submit = () => { const v = inp.value.trim(); inp.value = ''; if (v) onRaw(v); inp.focus(); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    inp.addEventListener('blur', () => setTimeout(() => { if (scan && scan.kb && !document.querySelector('.modal')) inp.focus(); }, 150));
+    scan.kbSubmit = submit;
+    inp.focus();
+  }
   if (mode === 'doc') refreshDocList();
 }
 
@@ -422,7 +479,7 @@ function onRaw(raw) {
   const key = normSku(raw);
   const last = scan.seen.get(key) || 0;
   scan.seen.set(key, now);
-  if (now - last < COOL) return;
+  if (now - last < (scan.kb ? 120 : COOL)) return;
   if (scan.mode === 'inv') invScan(raw);
   else if (scan.mode === 'doc') docScan(raw);
   else findScan(raw);
@@ -655,6 +712,8 @@ document.addEventListener('click', async (e) => {
     case 'stop-scan': endScan(); break;
     case 'sc-undo': undo(); break;
     case 'mult': multiplyLast(+el.dataset.n); break;
+    case 'kb-go': if (scan && scan.kbSubmit) scan.kbSubmit(); break;
+    case 'backup-export': exportBackup(); break;
   }
 });
 
