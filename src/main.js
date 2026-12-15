@@ -74,17 +74,26 @@ function invItemByCode(code) {
 const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['settings', '⚙️', 'الإعدادات']];
 
 function viewHome() {
-  const links = [
+  const desktop = window.matchMedia('(min-width: 900px)').matches;
+  const links = desktop ? [
+    ['inv', 'M700 370 C630 270 510 195 378 155'],
+    ['orders', 'M700 370 C770 270 890 195 1022 155'],
+    ['invoices', 'M700 370 C875 355 1050 390 1218 444'],
+    ['labels', 'M700 370 C700 455 700 530 700 607'],
+    ['settings', 'M700 370 C525 355 350 390 182 444'],
+  ] : [
     ['inv', 'M180 250 C180 205 180 145 180 58'],
     ['orders', 'M180 250 C220 224 258 190 302 160'],
     ['invoices', 'M180 250 C212 292 242 336 264 394'],
     ['labels', 'M180 250 C148 292 118 336 96 394'],
     ['settings', 'M180 250 C140 224 102 190 58 160'],
   ];
+  const viewBox = desktop ? '0 0 1400 740' : '0 0 360 500';
   $('#view').innerHTML = `
     <section class="home-screen" aria-label="القائمة الرئيسية">
+      <div class="home-intro"><span>مساحة عمل جارد</span><p>كل أدوات المخزون في مكان واحد</p></div>
       <div class="hub-stage">
-        <svg class="hub-lines" viewBox="0 0 360 500" preserveAspectRatio="none" aria-hidden="true">
+        <svg class="hub-lines" viewBox="${viewBox}" preserveAspectRatio="none" aria-hidden="true">
           <defs>
             <filter id="hub-glow" x="-60%" y="-60%" width="220%" height="220%">
               <feGaussianBlur stdDeviation="3" result="blur" />
@@ -92,7 +101,7 @@ function viewHome() {
             </filter>
           </defs>
           ${links.map(([key, d]) => `<path class="hub-link" data-link="${key}" d="${d}" />`).join('')}
-          <circle class="hub-core" cx="180" cy="250" r="5" />
+          <circle class="hub-core" cx="${desktop ? 700 : 180}" cy="${desktop ? 370 : 250}" r="5" />
         </svg>
         <div class="hub-brand" aria-label="جارد">
           <span class="hub-flourish" aria-hidden="true">✦</span>
@@ -102,16 +111,17 @@ function viewHome() {
         </div>
         ${TABS.map(([key, icon, label]) => `<button class="hub-node hub-${key}" data-tab="${key}" data-hub="${key}" aria-label="${label}"><span class="hub-node-icon" aria-hidden="true">${icon}</span><span class="hub-node-label">${label}</span></button>`).join('')}
       </div>
-      <p class="hub-hint">اختر القسم للبدء</p>
+      <p class="hub-hint">اختر أحد الأقسام للبدء</p>
     </section>`;
 }
 
 function render() {
   const isHome = S.tab === 'home';
+  $('#app').classList.toggle('home-mode', isHome);
   const header = $('#brand-header');
   header.hidden = isHome;
   $('#tabs').hidden = isHome;
-  header.innerHTML = isHome ? '' : '<button class="brand-home" data-tab="home" aria-label="العودة للرئيسية"><span class="brand-home-mark">ج</span><span class="brand-home-name">جارد</span><span class="brand-home-dot">✦</span></button>';
+  header.innerHTML = isHome ? '' : '<button class="brand-home" data-tab="home" aria-label="العودة للرئيسية"><span class="brand-home-mark">ج</span><span class="brand-home-name">جارد</span><span class="brand-home-dot">✦</span></button><div class="header-context"><strong>مساحة العمل</strong><span>إدارة المخزون والطلبات</span></div><div class="header-session"><i></i> محفوظ على هذا الجهاز</div>';
   $('#tabs').innerHTML = TABS.map(([k, ic, t]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span>${ic}</span>${t}</button>`).join('');
   if (isHome) viewHome();
   else if (S.tab === 'inv') viewInv();
@@ -127,15 +137,27 @@ function viewInv() {
   const touched = S.items.filter((i) => i.t || i.counted > 0).length;
   const sum = S.items.reduce((a, i) => a + i.counted, 0);
   $('#view').innerHTML = `
-    <h1>الجرد</h1>
-    <div class="stats">${touched} صنف معدود من ${total} • مجموع القطع المعدودة ${sum}</div>
-    ${total ? '' : '<div class="empty">ما فيه أصناف بعد. روح للإعدادات ⚙️ واستورد ملف المنتجات من سلة.</div>'}
-    <button class="big green" data-act="scan-inv">${SC} ابدأ مسح الجرد</button>
-    <div class="bar"><input id="q" placeholder="ابحث بالاسم أو الكود" value="${esc(S.q)}"><button class="ghost" data-act="export">⬇ Excel</button></div>
-    <div class="chips">
+    <section class="inventory-page">
+      <div class="page-heading">
+        <div><span class="eyebrow">مساحة العمل <b>／</b> المخزون</span><h1>الجرد</h1><p>راجع الكميات وسجّل الفروقات مباشرة من قائمة الأصناف.</p></div>
+        <button class="big green inventory-scan" data-act="scan-inv">${SC} ابدأ مسح الجرد</button>
+      </div>
+      <div class="inventory-metrics">
+        <article class="metric-card"><span>إجمالي الأصناف</span><strong>${total}</strong><small>في ملف المخزون</small></article>
+        <article class="metric-card"><span>أصناف تمت مراجعتها</span><strong>${touched}<small> / ${total}</small></strong><small>خلال هذه الجلسة</small></article>
+        <article class="metric-card metric-accent"><span>القطع المعدودة</span><strong>${sum}</strong><small>إجمالي الكميات المسجلة</small></article>
+      </div>
+      ${total ? '' : '<div class="empty">ما فيه أصناف بعد. روح للإعدادات ⚙️ واستورد ملف المنتجات من سلة.</div>'}
+      <section class="inventory-panel">
+        <div class="panel-heading"><div><h2>قائمة الأصناف</h2><span>${total} صنف في المخزون</span></div><button class="ghost" data-act="export">⬇ تصدير Excel</button></div>
+        <div class="bar"><input id="q" placeholder="ابحث باسم الصنف أو رقم SKU" value="${esc(S.q)}"><span class="search-shortcut">⌕</span></div>
+        <div class="chips">
       ${[['all', 'الكل'], ['counted', 'المعدود'], ['diff', 'فيه فرق']].map(([k, t]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${t}</button>`).join('')}
-    </div>
-    <div id="list"></div>`;
+        </div>
+        <div class="list-head"><span>الصنف</span><span>كمية النظام</span><span>الكمية المعدودة</span><span>الحالة</span></div>
+        <div id="list"></div>
+      </section>
+    </section>`;
   renderList();
 }
 
@@ -157,9 +179,11 @@ function renderList() {
     shown.map((i) => {
       const touched = i.t || i.counted > 0;
       const cls = !touched ? '' : i.counted === i.expected ? 'ok' : i.counted > i.expected ? 'warn' : 'bad';
-      return `<div class="row" data-sku="${esc(i.sku)}">
+      return `<div class="row inventory-row" data-sku="${esc(i.sku)}">
         <div class="info" data-act="edit"><b>${esc(i.name)}</b><small>${esc(i.sku)} • النظام: ${i.expected}${i.dup ? ' • مكرر في الملف' : ''}${i.note ? ' • 📝 ' + esc(i.note) : ''}</small></div>
+        <span class="expected-qty">${i.expected}</span>
         <div class="qty"><button data-act="dec">−</button><span class="cnt ${cls}">${i.counted}</span><button data-act="inc">+</button></div>
+        <span class="inventory-status ${!touched ? 'pending' : cls}">${!touched ? 'بانتظار العد' : i.counted === i.expected ? 'مطابق' : i.counted > i.expected ? 'زيادة' : 'نقص'}</span>
       </div>`;
     }).join('') +
     (a.length > 100 ? `<div class="hint">يعرض أول 100 من ${a.length} — استخدم البحث.</div>` : '') +
