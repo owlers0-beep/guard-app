@@ -10,7 +10,7 @@ import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64 } from
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 
 /* ================= الحالة ================= */
-const S = { items: [], docs: [], meta: {}, queue: [], tab: 'inv', filter: 'all', q: '', lq: '', openDoc: null };
+const S = { items: [], docs: [], meta: {}, queue: [], tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
 let itemMap = new Map();
 let numIndex = new Map();
 let scan = null;
@@ -73,9 +73,48 @@ function invItemByCode(code) {
 /* ================= الواجهة العامة ================= */
 const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['settings', '⚙️', 'الإعدادات']];
 
+function viewHome() {
+  const links = [
+    ['inv', 'M180 250 C180 205 180 145 180 58'],
+    ['orders', 'M180 250 C220 224 258 190 302 160'],
+    ['invoices', 'M180 250 C212 292 242 336 264 394'],
+    ['labels', 'M180 250 C148 292 118 336 96 394'],
+    ['settings', 'M180 250 C140 224 102 190 58 160'],
+  ];
+  $('#view').innerHTML = `
+    <section class="home-screen" aria-label="القائمة الرئيسية">
+      <div class="hub-stage">
+        <svg class="hub-lines" viewBox="0 0 360 500" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <filter id="hub-glow" x="-60%" y="-60%" width="220%" height="220%">
+              <feGaussianBlur stdDeviation="3" result="blur" />
+              <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+          </defs>
+          ${links.map(([key, d]) => `<path class="hub-link" data-link="${key}" d="${d}" />`).join('')}
+          <circle class="hub-core" cx="180" cy="250" r="5" />
+        </svg>
+        <div class="hub-brand" aria-label="جارد">
+          <span class="hub-flourish" aria-hidden="true">✦</span>
+          <h1>جارد</h1>
+          <span class="hub-tagline">إدارة المخزون</span>
+          <span class="hub-flourish lower" aria-hidden="true">· ✧ ·</span>
+        </div>
+        ${TABS.map(([key, icon, label]) => `<button class="hub-node hub-${key}" data-tab="${key}" data-hub="${key}" aria-label="${label}"><span class="hub-node-icon" aria-hidden="true">${icon}</span><span class="hub-node-label">${label}</span></button>`).join('')}
+      </div>
+      <p class="hub-hint">اختر القسم للبدء</p>
+    </section>`;
+}
+
 function render() {
+  const isHome = S.tab === 'home';
+  const header = $('#brand-header');
+  header.hidden = isHome;
+  $('#tabs').hidden = isHome;
+  header.innerHTML = isHome ? '' : '<button class="brand-home" data-tab="home" aria-label="العودة للرئيسية"><span class="brand-home-mark">ج</span><span class="brand-home-name">جارد</span><span class="brand-home-dot">✦</span></button>';
   $('#tabs').innerHTML = TABS.map(([k, ic, t]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span>${ic}</span>${t}</button>`).join('');
-  if (S.tab === 'inv') viewInv();
+  if (isHome) viewHome();
+  else if (S.tab === 'inv') viewInv();
   else if (S.tab === 'orders') (S.openDoc ? viewDoc() : viewDocs('order'));
   else if (S.tab === 'invoices') (S.openDoc ? viewDoc() : viewDocs('invoice'));
   else if (S.tab === 'labels') viewLabels();
@@ -728,7 +767,7 @@ try {
     const ms = document.querySelectorAll('.modal');
     if (ms.length) { ms[ms.length - 1].remove(); return; }
     if (S.openDoc) { S.openDoc = null; render(); return; }
-    if (S.tab !== 'inv') { S.tab = 'inv'; render(); return; }
+    if (S.tab !== 'home') { S.tab = 'home'; render(); return; }
     CapApp.exitApp();
   });
 } catch (e) {}
