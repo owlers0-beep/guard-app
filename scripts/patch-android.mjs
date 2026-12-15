@@ -1,5 +1,6 @@
 // يشتغل بعد "cap add android": يضيف إذن الكاميرا، ويثبّت مفتاح التوقيع، ويرفع رقم الإصدار
 import fs from 'fs';
+import path from 'path';
 
 const manifestPath = 'android/app/src/main/AndroidManifest.xml';
 let m = fs.readFileSync(manifestPath, 'utf8');
@@ -20,6 +21,24 @@ if (fs.existsSync(varsPath)) {
   v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 24');
   fs.writeFileSync(varsPath, v);
 }
+
+const iconSource = path.resolve('resources/icons/icon-512.png');
+if (!fs.existsSync(iconSource)) throw new Error(`Missing app icon: ${iconSource}`);
+const resDir = path.resolve('android/app/src/main/res');
+const mipmapDir = path.join(resDir, 'mipmap-nodpi');
+const adaptiveDir = path.join(resDir, 'mipmap-anydpi-v26');
+fs.mkdirSync(mipmapDir, { recursive: true });
+fs.mkdirSync(adaptiveDir, { recursive: true });
+for (const name of ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png']) {
+  fs.copyFileSync(iconSource, path.join(mipmapDir, name));
+}
+const adaptiveIcon = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/guard_icon_background" />\n    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n</adaptive-icon>\n`;
+for (const name of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
+  fs.writeFileSync(path.join(adaptiveDir, name), adaptiveIcon);
+}
+const valuesDir = path.join(resDir, 'values');
+fs.mkdirSync(valuesDir, { recursive: true });
+fs.writeFileSync(path.join(valuesDir, 'guard_icon.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="guard_icon_background">#0B251D</color></resources>\n');
 
 const gradlePath = 'android/app/build.gradle';
 let g = fs.readFileSync(gradlePath, 'utf8');
