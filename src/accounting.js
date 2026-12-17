@@ -198,11 +198,12 @@ export function parseRoaaInvoices(rows, catalog) {
     rowIndex++;
     const row = {};
     for (const k in raw) row[text(k)] = raw[k];
-    const invoice = text(pick(row, ['Invoice Number', 'رقم الفاتورة', 'رقم الطلب']));
+    const invoice = text(pick(row, ['Invoice Number', 'رقم الفاتورة']));
+    const orderNo = text(pick(row, ['Order Number', 'Order No', 'Order ID', 'رقم الطلب', 'رقم الطلبية'])) || invoice;
     const id = invoice || 'row-' + rowIndex;
     const g = groups.get(id) || {
-      id: 'roaa:' + id, orderNo: invoice, source: 'رواء CSV', date: text(pick(row, ['Date', 'التاريخ'])),
-      saleRows: [], lineRows: [], paymentMethods: [], baseFlags: invoice ? [] : ['رقم الفاتورة غير موجود'],
+      id: 'roaa:' + id, orderNo, source: 'رواء CSV', date: text(pick(row, ['Date', 'التاريخ'])),
+      saleRows: [], lineRows: [], paymentMethods: [], baseFlags: invoice ? [] : ['رقم الطلب/الفاتورة غير موجود'],
     };
     const type = text(pick(row, ['Line type', 'نوع السطر'])).toLowerCase();
     const details = text(pick(row, ['Details', 'التفاصيل', 'اسم المنتج']));
