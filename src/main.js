@@ -82,7 +82,7 @@ function viewHome() {
     ['invoices', 'M700 370 C875 355 1050 390 1218 444'],
     ['labels', 'M700 370 C700 455 700 530 700 607'],
     ['settings', 'M700 370 C525 355 350 390 182 444'],
-    ['accounting', 'M700 370 C700 475 700 555 700 650'],
+    ['accounting', 'M700 370 C890 345 1090 370 1246 422'],
   ] : [
     ['inv', 'M180 250 C180 205 180 145 180 58'],
     ['orders', 'M180 250 C220 224 258 190 302 160'],
@@ -389,6 +389,38 @@ function refreshAccountingCatalog() {
   S.accounting.orders = (S.accounting.orders || []).map((order) => recalculateAccountingRecord(order, S.accounting.catalog || []));
 }
 
+
+function editAccountingOrder(orderId) {
+  const order = (S.accounting.orders || []).find((o) => o.id === orderId);
+  if (!order) return;
+  const itemFields = (order.items || []).map((item, index) =>
+    '<label class="accounting-edit-line"><span>' + esc(item.name || item.sku || 'منتج') + ' · ' + esc(item.quantity) + ' حبة</span><input type="number" min="0" step="0.01" data-item-cost="' + index + '" placeholder="تكلفة الوحدة" value="' + (item.manualUnitCost ?? item.unitCost ?? '') + '"></label>'
+  ).join('');
+  const d = modal('<form class="accounting-edit-form"><header><div><span class="eyebrow">تعديل يدوي</span><h2>فاتورة ' + esc(order.orderNo || '') + '</h2></div><button type="button" class="icon-btn" data-act="close-modal">×</button></header><label>رقم الفاتورة<input name="orderNo" value="' + esc(order.orderNo || '') + '"></label><label>التاريخ<input name="date" value="' + esc(order.date || '') + '"></label><label>إجمالي الطلب<input name="revenue" type="number" step="0.01" value="' + (order.revenue ?? '') + '"></label><label>وسيلة الدفع<input name="paymentMethod" value="' + esc(order.paymentMethod || '') + '"></label><label>رسوم الشحن<input name="shippingAmount" type="number" step="0.01" value="' + (order.shippingAmount ?? '') + '"></label><h3>تكلفة كل منتج</h3>' + itemFields + '<footer><button type="button" class="ghost" data-act="close-modal">إلغاء</button><button type="submit" class="big green">حفظ التعديلات</button></footer></form>');
+  d.querySelector('form').onsubmit = (e) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const optionalNumber = (value) => value === '' ? null : Number(value);
+    const updated = { ...order, orderNo: String(form.get('orderNo') || '').trim(), date: String(form.get('date') || '').trim(), revenue: optionalNumber(form.get('revenue')), paymentMethod: String(form.get('paymentMethod') || '').trim(), shippingAmount: optionalNumber(form.get('shippingAmount')), items: (order.items || []).map((item, index) => { const input = d.querySelector('[data-item-cost="' + index + '"]'); const value = input?.value ?? ''; return { ...item, manualUnitCost: value === '' ? null : Number(value) }; }), baseFlags: [...(order.baseFlags || []), 'تم تعديل بيانات الفاتورة يدوياً'] };
+    S.accounting.orders = S.accounting.orders.map((o) => o.id === order.id ? recalculateAccountingRecord(updated, S.accounting.catalog || []) : o);
+    save(true); d.remove(); render(); toast('تم حفظ تعديل الفاتورة');
+  };
+}
+function removeAccountingSource(key) {
+  if (!confirm('حذف بيانات هذا الملف المستورد؟')) return;
+  if (key === 'catalog') { S.accounting.catalog = []; refreshAccountingCatalog(); }
+  else {
+    const sourceLabel = key === 'csv' ? 'رواء CSV' : key === 'pdf' ? 'سلة PDF' : '';
+    if (sourceLabel) S.accounting.orders = (S.accounting.orders || []).filter((o) => o.source !== sourceLabel);
+  }
+  delete S.accounting.sources[key]; save(true); render(); toast('تم حذف بيانات الملف');
+}
+function clearAccountingData() {
+  if (!confirm('مسح كل بيانات المحاسبة المستوردة؟ لا يمكن التراجع عن ذلك.')) return;
+  S.accounting = { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
+  save(true); render(); toast('تم مسح بيانات المحاسبة');
+}
+
 function viewAccounting() {
   const ac = S.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
   const orders = ac.orders || [];
@@ -418,6 +450,7 @@ function viewAccounting() {
       '<td class="' + (o.profit == null ? 'is-blank' : '') + '">' + accountingMoney(o.profit) + '</td>' +
       '<td>' + (o.margin == null ? '—' : new Intl.NumberFormat('ar-SA', { style: 'percent', maximumFractionDigits: 1 }).format(o.margin)) + '</td>' +
       '<td class="accounting-flags">' + (flags || '<span class="accounting-ok">مكتمل</span>') + '</td>' +
+      '<td><button class="accounting-edit-btn" data-act="accounting-edit" data-order-id="' + esc(o.id) + '">تعديل</button></td>' +
       '</tr>';
   }).join('');
   const sources = Object.values(ac.sources || {}).map((s) => '<span class="accounting-source">' + esc(s.label) + ' · ' + esc(s.count) + ' · ' + esc(s.date) + '</span>').join('');
@@ -450,7 +483,7 @@ function viewAccounting() {
       (skuNotes.size ? '<section class="accounting-issues"><div><h2>ملاحظات SKU والمطابقة</h2><p>راجِع الاختلافات قبل اعتماد صافي الربح.</p></div><ul>' + notes + '</ul></section>' : '') +
       '<section class="accounting-table-panel">' +
         '<div class="panel-heading"><div><h2>سجل الفواتير</h2><span>' + filtered.length + ' نتيجة · ' + flagged + ' تحتاج مراجعة</span></div><div class="accounting-toolbar"><input id="accountingQ" value="' + esc(ac.query || '') + '" placeholder="ابحث برقم الفاتورة أو المنتج"><button data-accounting-filter="all" class="' + (ac.filter === 'all' ? 'on' : '') + '">الكل</button><button data-accounting-filter="review" class="' + (ac.filter === 'review' ? 'on' : '') + '">تحتاج مراجعة</button></div></div>' +
-        '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الدفع</th><th>إجمالي الطلب</th><th>تكلفة المنتجات</th><th>رسوم الدفع</th><th>الشحن</th><th>صافي الربح</th><th>الهامش</th><th>الحالة / الملاحظات</th></tr></thead><tbody>' +
+        '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الدفع</th><th>إجمالي الطلب</th><th>تكلفة المنتجات</th><th>رسوم الدفع</th><th>الشحن</th><th>صافي الربح</th><th>الهامش</th><th>الحالة / الملاحظات</th><th>إجراء</th></tr></thead><tbody>' +
         (rows || '<tr><td colspan="10" class="accounting-empty">استورد ملف رواء أو فواتير سلة لعرض التقرير.</td></tr>') +
         '</tbody></table></div>' +
         (filtered.length > shown.length ? '<div class="hint accounting-limit">يعرض أول ' + shown.length + ' من ' + filtered.length + ' فاتورة. استخدم البحث لتحديد النتائج.</div>' : '') +
@@ -925,7 +958,7 @@ document.addEventListener('click', async (e) => {
     case 'sc-undo': undo(); break;
     case 'mult': multiplyLast(+el.dataset.n); break;
     case 'kb-go': if (scan && scan.kbSubmit) scan.kbSubmit(); break;
-    case 'accounting-print':
+    case 'accounting-edit': editAccountingOrder(el.dataset.orderId); break;\n    case 'accounting-remove-source': removeAccountingSource(el.dataset.sourceKey); break;\n    case 'accounting-clear-all': clearAccountingData(); break;\n    case 'accounting-print':
       S.accounting.printing = true; render();
       document.body.classList.add('printing-accounting');
       window.addEventListener('afterprint', () => { document.body.classList.remove('printing-accounting'); S.accounting.printing = false; render(); }, { once: true });
