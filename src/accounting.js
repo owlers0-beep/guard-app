@@ -152,24 +152,25 @@ export function recalculateAccountingRecord(record, catalog) {
     const quantity = Number(line.quantity) || 0;
     let unitCost = null;
     let issue = '';
-    if (match.conflict) {
-      allCostsKnown = false;
-      issue = 'SKU أو اسم المنتج متضارب في الكتالوج';
-      flags.push(issue);
-    }
     if (match.method === 'barcode') { issue = 'قيمة SKU طابقت باركود منتج؛ راجع الكود'; flags.push(issue); }
     else if (match.method === 'name-mismatch') { issue = 'SKU مختلف عن كتالوج المنتج؛ تمت المطابقة بالاسم'; flags.push(issue); }
     else if (match.method === 'approximate-name') { issue = 'مطابقة تقريبية لاسم المنتج؛ راجعها'; flags.push(issue); }
-    if (!match.conflict && (!match.product || match.product.cost == null)) {
+    const manualCost = line.manualUnitCost === '' || line.manualUnitCost == null ? null : Number(line.manualUnitCost);
+    if (manualCost != null && Number.isFinite(manualCost) && manualCost >= 0) {
+      unitCost = manualCost;
+    } else if (match.conflict) {
+      allCostsKnown = false;
+      issue = 'SKU أو اسم المنتج متضارب في الكتالوج';
+      flags.push(issue);
+    } else if (!match.product || match.product.cost == null) {
       allCostsKnown = false;
       const costIssue = match.product ? 'تكلفة المنتج غير مسجلة' : 'لم تتم مطابقة المنتج مع الكتالوج';
       issue = issue ? issue + '؛ ' + costIssue : costIssue;
       flags.push(costIssue);
     } else {
       unitCost = match.product.cost;
-      productCost += unitCost * quantity;
-
     }
+    if (unitCost != null) productCost += unitCost * quantity;
     return { ...line, unitCost, costTotal: unitCost == null ? null : round2(unitCost * quantity), resolvedSku: match.product?.sku || '', issue };
   });
   const cost = allCostsKnown && items.length ? round2(productCost) : null;
