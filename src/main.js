@@ -8,9 +8,10 @@ import { readPdf } from './pdfio.js';
 import { startScanner, stopScanner, isNative } from './scanner.js';
 import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64 } from './io.js';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
+import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord } from './accounting.js';
 
 /* ================= الحالة ================= */
-const S = { items: [], docs: [], meta: {}, queue: [], tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
+const S = { items: [], docs: [], meta: {}, queue: [], accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '' }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
 let itemMap = new Map();
 let numIndex = new Map();
 let scan = null;
@@ -36,7 +37,7 @@ function buildIndex() {
 let saveT;
 function save(now) {
   clearTimeout(saveT);
-  const go = () => dbSet('state', { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue });
+  const go = () => dbSet('state', { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting });
   if (now) go();
   else saveT = setTimeout(go, 200);
 }
@@ -71,7 +72,7 @@ function invItemByCode(code) {
 }
 
 /* ================= الواجهة العامة ================= */
-const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['settings', '⚙️', 'الإعدادات']];
+const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['accounting', '📊', 'المحاسبة'], ['settings', '⚙️', 'الإعدادات']];
 
 function viewHome() {
   const desktop = window.matchMedia('(min-width: 900px)').matches;
@@ -81,17 +82,19 @@ function viewHome() {
     ['invoices', 'M700 370 C875 355 1050 390 1218 444'],
     ['labels', 'M700 370 C700 455 700 530 700 607'],
     ['settings', 'M700 370 C525 355 350 390 182 444'],
+    ['accounting', 'M700 370 C700 475 700 555 700 650'],
   ] : [
     ['inv', 'M180 250 C180 205 180 145 180 58'],
     ['orders', 'M180 250 C220 224 258 190 302 160'],
     ['invoices', 'M180 250 C212 292 242 336 264 394'],
     ['labels', 'M180 250 C148 292 118 336 96 394'],
     ['settings', 'M180 250 C140 224 102 190 58 160'],
+    ['accounting', 'M180 250 C180 315 180 380 180 445'],
   ];
   const viewBox = desktop ? '0 0 1400 740' : '0 0 360 500';
   $('#view').innerHTML = `
     <section class="home-screen" aria-label="القائمة الرئيسية">
-      <div class="home-intro"><span>مساحة عمل جارد</span><p>كل أدوات المخزون في مكان واحد</p></div>
+      <div class="home-intro"><span>مساحة عمل جارد</span><p>كل أدوات التشغيل والمحاسبة في مكان واحد</p></div>
       <div class="hub-stage">
         <svg class="hub-lines" viewBox="${viewBox}" preserveAspectRatio="none" aria-hidden="true">
           <defs>
@@ -121,13 +124,14 @@ function render() {
   const header = $('#brand-header');
   header.hidden = isHome;
   $('#tabs').hidden = isHome;
-  header.innerHTML = isHome ? '' : '<button class="brand-home" data-tab="home" aria-label="العودة للرئيسية"><span class="brand-home-mark">ج</span><span class="brand-home-name">جارد</span><span class="brand-home-dot">✦</span></button><div class="header-context"><strong>مساحة العمل</strong><span>إدارة المخزون والطلبات</span></div><div class="header-session"><i></i> محفوظ على هذا الجهاز</div>';
+  header.innerHTML = isHome ? '' : '<button class="brand-home" data-tab="home" aria-label="العودة للرئيسية"><span class="brand-home-mark">ج</span><span class="brand-home-name">جارد</span><span class="brand-home-dot">✦</span></button><div class="header-context"><strong>مساحة العمل</strong><span>إدارة المخزون والطلبات والمحاسبة</span></div><div class="header-session"><i></i> محفوظ على هذا الجهاز</div>';
   $('#tabs').innerHTML = TABS.map(([k, ic, t]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span>${ic}</span>${t}</button>`).join('');
   if (isHome) viewHome();
   else if (S.tab === 'inv') viewInv();
   else if (S.tab === 'orders') (S.openDoc ? viewDoc() : viewDocs('order'));
   else if (S.tab === 'invoices') (S.openDoc ? viewDoc() : viewDocs('invoice'));
   else if (S.tab === 'labels') viewLabels();
+  else if (S.tab === 'accounting') viewAccounting();
   else viewSettings();
 }
 
@@ -371,6 +375,148 @@ function renderLres() {
 }
 
 /* ================= الإعدادات ================= */
+function accountingMoney(value) {
+  return value == null ? '—' : new Intl.NumberFormat('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ر.س';
+}
+
+function accountingMergeOrders(existing, incoming) {
+  const byId = new Map((existing || []).map((order) => [order.id, order]));
+  for (const order of incoming || []) byId.set(order.id, order);
+  return [...byId.values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+}
+
+function refreshAccountingCatalog() {
+  S.accounting.orders = (S.accounting.orders || []).map((order) => recalculateAccountingRecord(order, S.accounting.catalog || []));
+}
+
+function viewAccounting() {
+  const ac = S.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
+  const orders = ac.orders || [];
+  const catalog = ac.catalog || [];
+  const revenue = orders.reduce((sum, o) => sum + (o.revenue || 0), 0);
+  const costKnown = orders.filter((o) => o.cost != null).reduce((sum, o) => sum + o.cost, 0);
+  const profitOrders = orders.filter((o) => o.profit != null);
+  const profit = profitOrders.reduce((sum, o) => sum + o.profit, 0);
+  const flagged = orders.filter((o) => o.needsReview).length;
+  const unknownProducts = catalog.filter((p) => p.cost == null).length;
+  const conflictProducts = catalog.filter((p) => p.skuConflict).length;
+  const query = String(ac.query || '').trim().toLowerCase();
+  let filtered = orders.filter((o) => ac.filter !== 'review' || o.needsReview);
+  if (query) filtered = filtered.filter((o) => (String(o.orderNo || '') + ' ' + String(o.paymentMethod || '') + ' ' + (o.items || []).map((i) => i.name + ' ' + i.sku).join(' ')).toLowerCase().includes(query));
+  const shown = ac.printing ? filtered : filtered.slice(0, 200);
+  const rows = shown.map((o) => {
+    const flags = (o.flags || []).map((f) => '<span class="accounting-flag">' + esc(f) + '</span>').join(' ');
+    const skuConflict = (o.items || []).some((i) => /SKU مختلف|SKU أو اسم|SKU طابق/.test(i.issue || ''));
+    return '<tr class="accounting-row' + (o.needsReview ? ' needs-review' : '') + (skuConflict ? ' sku-conflict' : '') + '">' +
+      '<td><strong>' + esc(o.orderNo || '—') + '</strong><small>' + esc(o.source || '') + '</small></td>' +
+      '<td>' + esc(o.date || '—') + '</td>' +
+      '<td>' + esc(o.paymentMethod || 'غير محدد') + '</td>' +
+      '<td>' + accountingMoney(o.revenue) + '</td>' +
+      '<td>' + accountingMoney(o.cost) + '</td>' +
+      '<td>' + accountingMoney(o.paymentFee) + '</td>' +
+      '<td>' + accountingMoney(o.shipping) + '</td>' +
+      '<td class="' + (o.profit == null ? 'is-blank' : '') + '">' + accountingMoney(o.profit) + '</td>' +
+      '<td>' + (o.margin == null ? '—' : new Intl.NumberFormat('ar-SA', { style: 'percent', maximumFractionDigits: 1 }).format(o.margin)) + '</td>' +
+      '<td class="accounting-flags">' + (flags || '<span class="accounting-ok">مكتمل</span>') + '</td>' +
+      '</tr>';
+  }).join('');
+  const sources = Object.values(ac.sources || {}).map((s) => '<span class="accounting-source">' + esc(s.label) + ' · ' + esc(s.count) + ' · ' + esc(s.date) + '</span>').join('');
+  const skuNotes = new Map();
+  for (const order of orders) for (const item of order.items || []) {
+    if (!item.issue || !/SKU|مطابقة بالاسم|باركود|متضارب/.test(item.issue)) continue;
+    const k = (item.sku || 'بدون SKU') + ' → ' + (item.resolvedSku || 'غير مطابق') + ' · ' + item.name;
+    const old = skuNotes.get(k) || { count: 0, issue: item.issue };
+    old.count++;
+    skuNotes.set(k, old);
+  }
+  const notes = [...skuNotes.entries()].slice(0, 30).map(([label, v]) => '<li><strong>' + esc(label) + '</strong><span>' + esc(v.issue) + ' · ' + v.count + ' سطر</span></li>').join('');
+  const sourceSummary = sources || '<span class="accounting-source">لم يتم استيراد ملفات بعد</span>';
+  $('#view').innerHTML =
+    '<section class="accounting-page">' +
+      '<div class="page-heading accounting-heading"><div><span class="eyebrow">مساحة العمل <b>／</b> التقارير المالية</span><h1>المحاسبة</h1><p>احسب تكلفة المنتجات والرسوم وصافي الربح من ملفات سلة ورواء.</p></div>' +
+      '<button class="big green accounting-print" data-act="accounting-print">تصدير التقرير PDF</button></div>' +
+      '<div class="accounting-kpis">' +
+        '<article class="metric-card"><span>إجمالي المبيعات</span><strong>' + accountingMoney(revenue) + '</strong><small>' + orders.length + ' فاتورة مستوردة</small></article>' +
+        '<article class="metric-card"><span>تكلفة المنتجات المعروفة</span><strong>' + accountingMoney(costKnown) + '</strong><small>' + catalog.length + ' منتج/خيار في الكتالوج</small></article>' +
+        '<article class="metric-card metric-accent"><span>صافي الربح المحسوب</span><strong>' + accountingMoney(profit) + '</strong><small>من ' + profitOrders.length + ' فاتورة مكتملة</small></article>' +
+        '<article class="metric-card ' + (flagged ? 'metric-warn' : '') + '"><span>تحتاج مراجعة</span><strong>' + flagged + '</strong><small>' + conflictProducts + ' تعارض SKU في الكتالوج · ' + unknownProducts + ' تكلفة غير مسجلة</small></article>' +
+      '</div>' +
+      '<section class="accounting-imports">' +
+        '<article class="accounting-import-card"><span class="accounting-step">01 · ملف رواء</span><h2>استيراد تقرير الفواتير</h2><p>اقرأ الفواتير والمنتجات ووسيلة الدفع والرسوم من CSV أو Excel.</p><label class="accounting-upload">اختيار ملف CSV / Excel<input type="file" id="fAccountingCsv" accept=".csv,.xlsx,.xls" hidden></label></article>' +
+        '<article class="accounting-import-card"><span class="accounting-step">02 · فواتير سلة</span><h2>استيراد ملف PDF</h2><p>اقرأ الفواتير متعددة الصفحات وطابق أسماء المنتجات مع كتالوج التكاليف.</p><label class="accounting-upload">اختيار ملف PDF<input type="file" id="fAccountingPdf" accept=".pdf,application/pdf" hidden></label></article>' +
+        '<article class="accounting-import-card"><span class="accounting-step">03 · كتالوج المنتجات</span><h2>حفظ التكاليف على جهازك</h2><p>استورد simpleProducts وvariableProducts؛ ستبقى البيانات محلياً في هذا الجهاز.</p><label class="accounting-upload">استيراد CSV / Excel<input type="file" id="fAccountingCatalog" accept=".csv,.xlsx,.xls" multiple hidden></label></article>' +
+      '</section>' +
+      '<div class="accounting-source-list">' + sourceSummary + '</div>' +
+      (skuNotes.size ? '<section class="accounting-issues"><div><h2>ملاحظات SKU والمطابقة</h2><p>راجِع الاختلافات قبل اعتماد صافي الربح.</p></div><ul>' + notes + '</ul></section>' : '') +
+      '<section class="accounting-table-panel">' +
+        '<div class="panel-heading"><div><h2>سجل الفواتير</h2><span>' + filtered.length + ' نتيجة · ' + flagged + ' تحتاج مراجعة</span></div><div class="accounting-toolbar"><input id="accountingQ" value="' + esc(ac.query || '') + '" placeholder="ابحث برقم الفاتورة أو المنتج"><button data-accounting-filter="all" class="' + (ac.filter === 'all' ? 'on' : '') + '">الكل</button><button data-accounting-filter="review" class="' + (ac.filter === 'review' ? 'on' : '') + '">تحتاج مراجعة</button></div></div>' +
+        '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>رقم الفاتورة</th><th>التاريخ</th><th>الدفع</th><th>إجمالي الطلب</th><th>تكلفة المنتجات</th><th>رسوم الدفع</th><th>الشحن</th><th>صافي الربح</th><th>الهامش</th><th>الحالة / الملاحظات</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="10" class="accounting-empty">استورد ملف رواء أو فواتير سلة لعرض التقرير.</td></tr>') +
+        '</tbody></table></div>' +
+        (filtered.length > shown.length ? '<div class="hint accounting-limit">يعرض أول ' + shown.length + ' من ' + filtered.length + ' فاتورة. استخدم البحث لتحديد النتائج.</div>' : '') +
+      '</section>' +
+      '<div class="accounting-print-footer">تم إعداد التقرير بواسطة جارد · ' + esc(new Date().toLocaleDateString('ar-SA')) + '</div>' +
+    '</section>';
+  $('#fAccountingCsv').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importAccountingCsv(f); };
+  $('#fAccountingPdf').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importAccountingPdf(f); };
+  $('#fAccountingCatalog').onchange = (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) importAccountingCatalog(files); };
+}
+
+async function importAccountingCsv(file) {
+  try {
+    busy('جاري قراءة كشف الفواتير…');
+    const rows = readSheet(await file.arrayBuffer());
+    const imported = parseRoaaInvoices(rows, S.accounting.catalog || []);
+    if (!imported.length) { busy(); alert('لم أجد فواتير صالحة في الملف.'); return; }
+    S.accounting.orders = accountingMergeOrders(S.accounting.orders, imported);
+    S.accounting.sources.csv = { label: 'رواء CSV', count: imported.length, date: new Date().toLocaleString('ar-SA') };
+    save(true);
+    busy(); render();
+    toast('تم استيراد ' + imported.length + ' فاتورة من رواء');
+  } catch (e) {
+    busy();
+    alert('تعذّر قراءة كشف الفواتير: ' + (e && e.message ? e.message : e));
+  }
+}
+
+async function importAccountingPdf(file) {
+  try {
+    busy('جاري قراءة صفحات الفواتير…');
+    const pages = await readPdf(await file.arrayBuffer());
+    const imported = parseSallaInvoicePages(pages, S.accounting.catalog || []);
+    if (!imported.length) { busy(); alert('لم أجد فواتير ببيانات منتجات قابلة للقراءة في هذا الملف.'); return; }
+    S.accounting.orders = accountingMergeOrders(S.accounting.orders, imported);
+    S.accounting.sources.pdf = { label: 'سلة PDF', count: imported.length, date: new Date().toLocaleString('ar-SA') };
+    save(true);
+    busy(); render();
+    toast('تم استيراد ' + imported.length + ' فاتورة من سلة');
+  } catch (e) {
+    busy();
+    alert('تعذّرت قراءة فواتير PDF: ' + (e && e.message ? e.message : e));
+  }
+}
+
+async function importAccountingCatalog(files) {
+  try {
+    busy('جاري قراءة كتالوج المنتجات…');
+    let incoming = [];
+    for (const file of files) {
+      const rows = readSheet(await file.arrayBuffer());
+      incoming = mergeCostCatalog(incoming, parseCostCatalogRows(rows));
+    }
+    if (!incoming.length) { busy(); alert('لم أجد SKU وتكلفة في الملفات المحددة.'); return; }
+    S.accounting.catalog = mergeCostCatalog(S.accounting.catalog, incoming);
+    refreshAccountingCatalog();
+    S.accounting.sources.catalog = { label: 'كتالوج المنتجات', count: S.accounting.catalog.length, date: new Date().toLocaleString('ar-SA') };
+    save(true);
+    busy(); render();
+    toast('تم حفظ ' + incoming.length + ' منتج/خيار محلياً');
+  } catch (e) {
+    busy();
+    alert('تعذّرت قراءة كتالوج المنتجات: ' + (e && e.message ? e.message : e));
+  }
+}
+
 function viewSettings() {
   const im = S.meta.import;
   $('#view').innerHTML = `
@@ -409,7 +555,7 @@ async function exportBackup() {
     for (const d of S.docs) {
       if (d.type === 'order') { const im = await dbGet('img:' + d.id); if (im) images[d.id] = im; }
     }
-    const data = { app: 'guard', v: 1, date: new Date().toISOString(), state: { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue }, images };
+    const data = { app: 'guard', v: 1, date: new Date().toISOString(), state: { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting }, images };
     await saveAndShare(`guard-backup-${new Date().toISOString().slice(0, 10)}.json`, strToB64(JSON.stringify(data)), 'نسخة جارد الاحتياطية');
   } catch (e) {
     alert('تعذّر تصدير النسخة: ' + (e && e.message ? e.message : e));
@@ -428,6 +574,7 @@ async function importBackup(file) {
     S.docs = st.docs || [];
     S.meta = st.meta || {};
     S.queue = st.queue || [];
+    S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
     for (const [id, img] of Object.entries(data.images || {})) await dbSet('img:' + id, img);
     buildIndex();
     save(true);
@@ -699,6 +846,8 @@ function undo() {
 document.addEventListener('click', async (e) => {
   const tabBtn = e.target.closest('[data-tab]');
   if (tabBtn) { S.tab = tabBtn.dataset.tab; S.openDoc = null; render(); return; }
+  const af = e.target.closest('[data-accounting-filter]');
+  if (af) { S.accounting.filter = af.dataset.accountingFilter; viewAccounting(); return; }
   const f = e.target.closest('[data-filter]');
   if (f) { S.filter = f.dataset.filter; viewInv(); return; }
   const el = e.target.closest('[data-act]');
@@ -769,13 +918,20 @@ document.addEventListener('click', async (e) => {
       break;
     case 'wipe':
       if (confirm('حذف كل الأصناف والطلبات والفواتير؟ ما يمكن التراجع.')) {
-        S.items = []; S.docs = []; S.meta = {}; S.queue = []; buildIndex(); save(true); render(); toast('تم الحذف');
+        S.items = []; S.docs = []; S.meta = {}; S.queue = []; S.accounting = { catalog: [], orders: [], sources: {}, filter: 'all', query: '' }; buildIndex(); save(true); render(); toast('تم الحذف');
       }
       break;
     case 'stop-scan': endScan(); break;
     case 'sc-undo': undo(); break;
     case 'mult': multiplyLast(+el.dataset.n); break;
     case 'kb-go': if (scan && scan.kbSubmit) scan.kbSubmit(); break;
+    case 'accounting-print':
+      S.accounting.printing = true; render();
+      document.body.classList.add('printing-accounting');
+      window.addEventListener('afterprint', () => { document.body.classList.remove('printing-accounting'); S.accounting.printing = false; render(); }, { once: true });
+      window.print();
+      setTimeout(() => { document.body.classList.remove('printing-accounting'); S.accounting.printing = false; render(); }, 3000);
+      break;
     case 'backup-export': exportBackup(); break;
   }
 });
@@ -783,6 +939,7 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { S.q = e.target.value; renderList(); }
   else if (e.target.id === 'lq') { S.lq = e.target.value; renderLres(); }
+  else if (e.target.id === 'accountingQ') { S.accounting.query = e.target.value; viewAccounting(); const q = $('#accountingQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
 });
 
 try {
@@ -799,7 +956,7 @@ try {
 (async function init() {
   try {
     const st = await dbGet('state');
-    if (st) { S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; }
+    if (st) { S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' }; }
   } catch (e) {}
   buildIndex();
   render();
