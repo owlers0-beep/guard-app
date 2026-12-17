@@ -39,5 +39,9 @@ jobs:
         with:
           path: dist
 
+      # Give the Pages artifact service a moment to index the uploaded artifact.
+      - name: Wait for Pages artifact registration
+        run: sleep 10
+
       - id: deployment
         uses: actions/deploy-pages@v4
