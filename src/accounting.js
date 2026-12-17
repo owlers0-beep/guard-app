@@ -253,8 +253,8 @@ export function parseRoaaInvoices(rows, catalog) {
     if (shippingAmount == null && revenue != null && hasAllLineAmounts && Math.abs(revenue - lineSum) <= 0.05) shippingAmount = 0;
     const isReturn = g.saleRows.some((r) => text(pick(r, ['Sell type', 'نوع البيع'])).toLowerCase() === 'return');
     records.push(recalculateAccountingRecord({
-      id: g.id, orderNo: g.orderNo || g.id, source: g.source, date: g.date, paymentMethod: methods.length === 1 ? methods[0] : '',
-      paymentConflict, revenue, shippingAmount, items: lineItems, baseFlags, isReturn,
+      id: g.id, orderNo: g.orderNo || g.id, source: g.source, date: g.date, paymentMethod: '',
+      paymentConflict: false, revenue, shippingAmount, items: lineItems, baseFlags, isReturn,
     }, catalog));
   }
   return records;

@@ -421,6 +421,17 @@ function clearAccountingData() {
   save(true); render(); toast('تم مسح بيانات المحاسبة');
 }
 
+function accountingPaymentLabel(method) {
+  const m = String(method || '').normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, '');
+  if (!m) return 'غير محدد';
+  if (/tamara|tabby|emkan|تابي|تمارا|امكان|إمكان/.test(m)) return 'تابي/تمارا';
+  if (/apple|creditcard|card|ابل|بطاقة|فيزا|ماستركارد/.test(m)) return 'ابل باي';
+  if (/mada|مدى|مدي/.test(m)) return 'مدى';
+  if (/banktransfer|transfer|تحويل/.test(m)) return 'تحويل';
+  if (/cash|كاش|نقد/.test(m)) return 'كاش';
+  return method;
+}
+
 function viewAccounting() {
   const ac = S.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
   const orders = ac.orders || [];
@@ -442,7 +453,7 @@ function viewAccounting() {
     return '<tr class="accounting-row' + (o.needsReview ? ' needs-review' : '') + (skuConflict ? ' sku-conflict' : '') + '">' +
       '<td><strong>' + esc(o.orderNo || '—') + '</strong><small>' + esc(o.source || '') + '</small></td>' +
       '<td>' + esc(o.date || '—') + '</td>' +
-      '<td>' + esc(o.paymentMethod || 'غير محدد') + '</td>' +
+      '<td>' + esc(accountingPaymentLabel(o.paymentMethod)) + '</td>' +
       '<td>' + accountingMoney(o.revenue) + '</td>' +
       '<td>' + accountingMoney(o.cost) + '</td>' +
       '<td>' + accountingMoney(o.paymentFee) + '</td>' +
@@ -475,7 +486,7 @@ function viewAccounting() {
         '<article class="metric-card ' + (flagged ? 'metric-warn' : '') + '"><span>تحتاج مراجعة</span><strong>' + flagged + '</strong><small>' + conflictProducts + ' تعارض SKU في الكتالوج · ' + unknownProducts + ' تكلفة غير مسجلة</small></article>' +
       '</div>' +
       '<section class="accounting-imports">' +
-        '<article class="accounting-import-card"><span class="accounting-step">01 · ملف رواء</span><h2>استيراد تقرير الفواتير</h2><p>اقرأ الفواتير والمنتجات ووسيلة الدفع والرسوم من CSV أو Excel.</p><label class="accounting-upload">اختيار ملف CSV / Excel<input type="file" id="fAccountingCsv" accept=".csv,.xlsx,.xls" hidden></label></article>' +
+        '<article class="accounting-import-card"><span class="accounting-step">01 · ملف رواء</span><h2>استيراد تقرير الفواتير</h2><p>اقرأ بيانات الفواتير من رواء؛ تُقرأ طريقة الدفع من فواتير سلة حسب قالبك.</p><label class="accounting-upload">اختيار ملف CSV / Excel<input type="file" id="fAccountingCsv" accept=".csv,.xlsx,.xls" hidden></label></article>' +
         '<article class="accounting-import-card"><span class="accounting-step">02 · فواتير سلة</span><h2>استيراد ملف PDF</h2><p>اقرأ الفواتير متعددة الصفحات وطابق أسماء المنتجات مع كتالوج التكاليف.</p><label class="accounting-upload">اختيار ملف PDF<input type="file" id="fAccountingPdf" accept=".pdf,application/pdf" hidden></label></article>' +
         '<article class="accounting-import-card"><span class="accounting-step">03 · كتالوج المنتجات</span><h2>حفظ التكاليف على جهازك</h2><p>استورد simpleProducts وvariableProducts؛ ستبقى البيانات محلياً في هذا الجهاز.</p><label class="accounting-upload">استيراد CSV / Excel<input type="file" id="fAccountingCatalog" accept=".csv,.xlsx,.xls" multiple hidden></label></article>' +
       '</section>' +
@@ -484,7 +495,7 @@ function viewAccounting() {
       (skuNotes.size ? '<section class="accounting-issues"><div><h2>ملاحظات SKU والمطابقة</h2><p>راجِع الاختلافات قبل اعتماد صافي الربح.</p></div><ul>' + notes + '</ul></section>' : '') +
       '<section class="accounting-table-panel">' +
         '<div class="panel-heading"><div><h2>سجل الفواتير</h2><span>' + filtered.length + ' نتيجة · ' + flagged + ' تحتاج مراجعة</span></div><div class="accounting-toolbar"><input id="accountingQ" value="' + esc(ac.query || '') + '" placeholder="ابحث برقم الفاتورة أو المنتج"><button data-accounting-filter="all" class="' + (ac.filter === 'all' ? 'on' : '') + '">الكل</button><button data-accounting-filter="review" class="' + (ac.filter === 'review' ? 'on' : '') + '">تحتاج مراجعة</button></div></div>' +
-        '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>رقم الطلب</th><th>التاريخ</th><th>الدفع</th><th>إجمالي الطلب</th><th>تكلفة المنتجات</th><th>رسوم الدفع</th><th>الشحن</th><th>صافي الربح</th><th>الهامش</th><th>الحالة / الملاحظات</th><th>إجراء</th></tr></thead><tbody>' +
+        '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>رقم الطلب</th><th>التاريخ</th><th>طريقة الدفع</th><th>إجمالي الطلب</th><th>تكلفة المنتجات</th><th>رسوم الدفع</th><th>الشحن</th><th>صافي الربح</th><th>الهامش</th><th>الحالة / الملاحظات</th><th>إجراء</th></tr></thead><tbody>' +
         (rows || '<tr><td colspan="10" class="accounting-empty">استورد ملف رواء أو فواتير سلة لعرض التقرير.</td></tr>') +
         '</tbody></table></div>' +
         (filtered.length > shown.length ? '<div class="hint accounting-limit">يعرض أول ' + shown.length + ' من ' + filtered.length + ' فاتورة. استخدم البحث لتحديد النتائج.</div>' : '') +
