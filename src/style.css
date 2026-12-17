@@ -384,3 +384,7 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 .accounting-edit-form h3 { margin: 8px 0 0; }
 
 .accounting-catalog-hint { margin: 10px 0; padding: 12px 16px; border: 1px solid #ead9ac; border-radius: 12px; color: #765a20; background: #fff8e6; font-size: 13px; }
+
+/* Keep the accounting shortcut separate from the labels node on wide home screens. */
+@media (min-width: 900px) { .home-mode .hub-stage .hub-node.hub-accounting { left: 89%; top: 57%; } }
+@media (max-width: 899px) { .home-mode .hub-stage .hub-node.hub-accounting { left: 50%; top: 91%; } }

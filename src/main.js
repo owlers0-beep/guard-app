@@ -1004,7 +1004,19 @@ try {
 (async function init() {
   try {
     const st = await dbGet('state');
-    if (st) { S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' }; }
+    if (st) {
+      S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || [];
+      S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
+      const catalog = S.accounting.catalog || [];
+      const oldOrders = S.accounting.orders || [];
+      const migratedOrders = oldOrders.map((order) => order.source === 'رواء CSV' && order.paymentMethod
+        ? recalculateAccountingRecord({ ...order, paymentMethod: '', paymentConflict: false }, catalog)
+        : order);
+      if (migratedOrders.some((order, index) => order !== oldOrders[index])) {
+        S.accounting.orders = migratedOrders;
+        save(true);
+      }
+    }
   } catch (e) {}
   buildIndex();
   render();
