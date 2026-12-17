@@ -958,7 +958,10 @@ document.addEventListener('click', async (e) => {
     case 'sc-undo': undo(); break;
     case 'mult': multiplyLast(+el.dataset.n); break;
     case 'kb-go': if (scan && scan.kbSubmit) scan.kbSubmit(); break;
-    case 'accounting-edit': editAccountingOrder(el.dataset.orderId); break;\n    case 'accounting-remove-source': removeAccountingSource(el.dataset.sourceKey); break;\n    case 'accounting-clear-all': clearAccountingData(); break;\n    case 'accounting-print':
+    case 'accounting-edit': editAccountingOrder(el.dataset.orderId); break;
+    case 'accounting-remove-source': removeAccountingSource(el.dataset.sourceKey); break;
+    case 'accounting-clear-all': clearAccountingData(); break;
+    case 'accounting-print':
       S.accounting.printing = true; render();
       document.body.classList.add('printing-accounting');
       window.addEventListener('afterprint', () => { document.body.classList.remove('printing-accounting'); S.accounting.printing = false; render(); }, { once: true });
