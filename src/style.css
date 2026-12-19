@@ -388,3 +388,5 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 /* Keep the accounting shortcut separate from the labels node on wide home screens. */
 @media (min-width: 900px) { .home-mode .hub-stage .hub-node.hub-accounting { left: 89%; top: 57%; } }
 @media (max-width: 899px) { .home-mode .hub-stage .hub-node.hub-accounting { left: 50%; top: 91%; } }
+.accounting-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.accounting-payments { margin-bottom: 22px; }

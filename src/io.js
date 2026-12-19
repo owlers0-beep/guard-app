@@ -76,3 +76,77 @@ export async function exportCount(items) {
   const d = new Date().toISOString().slice(0, 10);
   await saveAndShare(`guard-count-${d}.xlsx`, b64, 'نتيجة الجرد');
 }
+
+// تقرير الشهر بنفس ترتيب ومعادلات القالب الشهري (تقرير الشهر + لوحة التحكم)
+export const PAYMENT_GROUPS = ['تابي/تمارا', 'ابل باي', 'مدى', 'تحويل', 'كاش'];
+const FEE_RATE = { 'تابي/تمارا': 0.0699, 'ابل باي': 0.022, 'مدى': 0.01 };
+
+export function buildMonthlyReport(rows) {
+  const R = 'تقرير الشهر';
+  const last = rows.length + 1;
+  const money = '#,##0.00';
+  const num = (v) => (v == null || v === '' ? null : { t: 'n', v: Number(v), z: money });
+  const fx = (f, v, z = money) => ({ t: v === '' ? 's' : 'n', v, f, z });
+  const tot = { C: 0, D: 0, E: 0, F: 0, G: 0 };
+  const byPay = new Map(PAYMENT_GROUPS.map((p) => [p, { n: 0, C: 0, G: 0 }]));
+  const report = [['رقم الطلب', 'طريقة الدفع', 'قيمة الطلب الإجمالية', 'تكلفة الطلب', 'رسوم الدفع', 'رسوم الشحن', 'صافي الربح بعد جميع الرسوم', 'هامش الربح %']];
+  rows.forEach((o, i) => {
+    const r = i + 2;
+    const revenue = Number(o.revenue) || 0;
+    const fee = revenue * (FEE_RATE[o.payment] || 0) * 1.15;
+    const profit = revenue ? revenue - (Number(o.cost) || 0) - fee - (Number(o.shipping) || 0) : '';
+    tot.C += revenue; tot.D += Number(o.cost) || 0; tot.E += fee; tot.F += Number(o.shipping) || 0; tot.G += profit || 0;
+    const g = byPay.get(o.payment);
+    if (g) { g.n++; g.C += revenue; g.G += profit || 0; }
+    report.push([
+      /^\d+$/.test(String(o.orderNo)) ? Number(o.orderNo) : o.orderNo,
+      PAYMENT_GROUPS.includes(o.payment) ? o.payment : null,
+      num(o.revenue), num(o.cost),
+      fx(`IF(B${r}="تابي/تمارا",C${r}*6.99%*1.15,IF(B${r}="ابل باي",C${r}*2.2%*1.15,IF(B${r}="مدى",C${r}*1%*1.15,0)))`, fee),
+      num(o.shipping),
+      fx(`IF(C${r}=0,"",C${r}-D${r}-E${r}-F${r})`, profit),
+      fx(`IF(C${r}=0,"",G${r}/C${r})`, profit === '' ? '' : profit / revenue, '0.00%'),
+    ]);
+  });
+  const col = (c) => `${c}2:${c}${last}`;
+  const s = last + 3; // صفين فاضيين ثم الملخص، مثل القالب
+  report.push([], [], ['ملخص الشهر'],
+    ['إجمالي المبيعات', fx(`SUM(${col('C')})`, tot.C)],
+    ['إجمالي التكلفة', fx(`SUM(${col('D')})`, tot.D)],
+    ['إجمالي رسوم الدفع', fx(`SUM(${col('E')})`, tot.E)],
+    ['إجمالي رسوم الشحن', fx(`SUM(${col('F')})`, tot.F)],
+    ['إجمالي الأرباح', fx(`SUM(${col('G')})`, tot.G)],
+    ['متوسط هامش الربح الإجمالي', fx(`IF(SUM(${col('C')})=0,0,SUM(${col('G')})/SUM(${col('C')}))`, tot.C ? tot.G / tot.C : 0, '0.00%')]);
+  const ws = XLSX.utils.aoa_to_sheet(report);
+  ws['!cols'] = [24, 16, 22, 18, 16, 14, 24, 16].map((wch) => ({ wch }));
+  ws['!merges'] = [{ s: { r: s - 1, c: 0 }, e: { r: s - 1, c: 1 } }];
+
+  const ref = (c, r) => `'${R}'!${c}${r}`;
+  const range = (c) => `'${R}'!${col(c)}`;
+  const dash = XLSX.utils.aoa_to_sheet([
+    ['لوحة تحكم تقرير الشهر'], [],
+    ['إجمالي المبيعات', fx(ref('B', s + 1), tot.C)],
+    ['إجمالي التكلفة', fx(ref('B', s + 2), tot.D)],
+    ['إجمالي الأرباح', fx(ref('B', s + 5), tot.G)],
+    ['متوسط هامش الربح', fx(ref('B', s + 6), tot.C ? tot.G / tot.C : 0, '0.00%')],
+    [], [],
+    ['طريقة الدفع', 'عدد الطلبات', 'إجمالي المبيعات', 'إجمالي الربح'],
+    ...PAYMENT_GROUPS.map((p, i) => [p,
+      fx(`COUNTIF(${range('B')},A${10 + i})`, byPay.get(p).n, '0'),
+      fx(`SUMIF(${range('B')},A${10 + i},${range('C')})`, byPay.get(p).C),
+      fx(`SUMIF(${range('B')},A${10 + i},${range('G')})`, byPay.get(p).G)]),
+  ]);
+  dash['!cols'] = [26, 14, 18, 18].map((wch) => ({ wch }));
+  dash['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 7 } }];
+
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, ws, R);
+  XLSX.utils.book_append_sheet(wb, dash, 'لوحة التحكم');
+  return wb;
+}
+
+export async function exportMonthlyReport(rows) {
+  const b64 = XLSX.write(buildMonthlyReport(rows), { type: 'base64', bookType: 'xlsx' });
+  await saveAndShare(`guard-monthly-report-${new Date().toISOString().slice(0, 10)}.xlsx`, b64, 'تقرير الشهر');
+}
