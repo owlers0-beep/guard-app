@@ -188,6 +188,22 @@ export function recalculateAccountingRecord(record, catalog) {
   return { ...record, items, cost, paymentRate: rate, paymentFee, shipping, profit, margin, flags: [...new Set(flags)], needsReview: flags.length > 0 };
 }
 
+// طلب موجود في رواء وفي فواتير سلة: صف واحد، بيانات رواء + وسيلة الدفع من سلة (رواء ما نعتمد دفعه)
+const orderKey = (no) => text(no).replace(/\D/g, '') || text(no);
+export function combineSources(orders, catalog) {
+  const roaa = new Set(), salla = new Map();
+  for (const o of orders || []) {
+    if (o.source === 'رواء CSV') roaa.add(orderKey(o.orderNo));
+    else if (o.source === 'سلة PDF') salla.set(orderKey(o.orderNo), o);
+  }
+  return (orders || []).flatMap((o) => {
+    const k = orderKey(o.orderNo);
+    if (o.source === 'سلة PDF' && roaa.has(k)) return [];
+    const s = o.source === 'رواء CSV' && !o.paymentMethod && salla.get(k);
+    return s ? [recalculateAccountingRecord({ ...o, paymentMethod: s.paymentMethod }, catalog)] : [o];
+  });
+}
+
 const roaaValue = (row, names) => amount(pick(row, names));
 const isChargeLine = (name) => /^(shipping fee|cod fee|رسوم الشحن|تكلفة الشحن|رسوم الدفع)$/i.test(text(name));
 

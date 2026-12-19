@@ -50,10 +50,11 @@ g += `
 android {
     signingConfigs {
         guard {
-            storeFile file('../../guard.keystore')
-            storePassword 'guard123'
+            // المفتاح وكلمة السر من أسرار GitHub (انظر README) — مو محفوظة في المستودع
+            storeFile file(System.getenv('GUARD_KEYSTORE_PATH'))
+            storePassword System.getenv('GUARD_KEYSTORE_PASSWORD')
             keyAlias 'guard'
-            keyPassword 'guard123'
+            keyPassword System.getenv('GUARD_KEYSTORE_PASSWORD')
         }
     }
     buildTypes {
