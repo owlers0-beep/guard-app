@@ -45,10 +45,9 @@ export function parseCostCatalogRows(rows) {
     const name = variantName || [baseName, ...optionValues].filter(Boolean).join(' - ') || 'بدون اسم';
     const aliases = [...new Set([name, variantName, [baseName, ...optionValues].filter(Boolean).join(' - '), baseName].map(text).filter(Boolean))];
     const headerHasCost = Object.keys(row).some((h) => key(h) === 'cost' || key(h) === 'التكلفة');
-    const rawCost = headerHasCost
-      ? pick(row, ['Cost', 'التكلفة'])
-      : pick(row, ['DEF Buy Price', 'Buy Price', 'سعر الشراء']);
-    const n = amount(rawCost);
+    const buyPrice = amount(pick(row, ['DEF Buy Price', 'Buy Price', 'سعر الشراء']));
+    let n = headerHasCost ? amount(pick(row, ['Cost', 'التكلفة'])) : buyPrice;
+    if (!(n > 0)) n = buyPrice; // التكلفة صفر أو فاضية: نأخذ سعر الشراء
     const barcode = text(pick(row, ['BarCode', 'Variant BarCode', 'Barcode', 'الباركود']));
     products.push({
       sku, name, baseName, aliases, barcode: normSku(barcode), cost: n != null && n > 0 ? n : null,
@@ -112,7 +111,8 @@ function resolveProduct(line, index) {
   if (nk) {
     // نفس الاسم لأكثر من خيار: ما فيه تضارب لو كلها بنفس التكلفة
     const sameCost = (list) => list.length > 1 && list.every((p) => !p.skuConflict && p.cost != null && p.cost === list[0].cost);
-    let named = index.aliases.get(nk) || [];
+    let named = line.options?.length ? index.letters.get(letterKey(line.name + line.options.join(''))) || [] : [];
+    if (!named.length) named = index.aliases.get(nk) || [];
     if (!named.length) named = index.letters.get(letterKey(line.name)) || [];
     if (!named.length && line.nameLine2) named = index.letters.get(letterKey(line.name + line.nameLine2)) || [];
     if ((named.length === 1 && !named[0].skuConflict) || sameCost(named)) return { product: named[0], method: code ? 'name-mismatch' : 'name' };
@@ -285,7 +285,7 @@ const compactArabic = (value) => text(value).normalize('NFKC').toLowerCase()
   .replace(/[\u064B-\u065F\u0670]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي')
   .replace(/[^ء-ي\p{L}\p{N}]+/gu, '');
 // ترتيب حروف النص العربي في PDF سلة مو مضمون (والمسافات تضيع)، فنقارن الأسماء بالحروف نفسها بغض النظر عن ترتيبها
-const letterKey = (value) => [...compactArabic(value)].sort().join('');
+const letterKey = (value) => [...mapDigits(compactArabic(value)).replace(/ة/g, 'ه')].sort().join('');
 const isNumber = (s) => /^[\d٠-٩][\d٠-٩,.٬٫]*$/.test(text(s));
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
@@ -355,6 +355,14 @@ function tableColumns(row) {
   return { qty: find('الكمية'), price: find('السعر'), total: find('المجموع') };
 }
 
+// سطر خيار: اسم الخيار يمين وقيمته يسار، وبينهم فراغ كبير
+function optionValue(items) {
+  const sorted = items.slice().sort((a, b) => a.x - b.x);
+  let cut = -1, gap = 40;
+  for (let i = 1; i < sorted.length; i++) if (sorted[i].x - sorted[i - 1].x > gap) { gap = sorted[i].x - sorted[i - 1].x; cut = i; }
+  return cut > 0 ? rebuildPdfName(sorted.slice(0, cut)) : '';
+}
+
 function parseSallaInvoice(rows, raw, n) {
   const rowNumbers = (r) => r.items.filter((i) => isNumber(i.str));
   const lastAmount = (x) => { const a = rowNumbers(x.r).map((i) => amount(i.str)).filter((v) => v != null); return a.length ? a[a.length - 1] : null; };
@@ -386,6 +394,9 @@ function parseSallaInvoice(rows, raw, n) {
       inOptions = false;
     } else if (x.key.includes('خياراتالمنتج')) {
       inOptions = true;
+    } else if (line && inOptions && nameItems.length) {
+      const value = optionValue(nameItems); // "المقاس: ٣ انش" → "٣ انش"
+      if (value) (line.options = line.options || []).push(value);
     } else if (line && !inOptions && nameItems.length && !(x.key.includes('المنتج') && x.key.includes('السعر'))) {
       line.nameLine2 = ((line.nameLine2 || '') + ' ' + rebuildPdfName(nameItems)).trim(); // تكملة الاسم أو وصف تحته
     }

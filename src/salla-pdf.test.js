@@ -43,3 +43,13 @@ test('product names match the catalog even though the PDF loses spaces', () => {
   assert.equal(byNo['297235553'].profit, 2219 - 1500 - 20 - Math.round(2219 * 0.0699 * 1.15 * 100) / 100);
   assert.equal(byNo['297629313'].items[0].resolvedSku, 'd881933'); // name wraps onto a second line
 });
+
+test('picks the variant from the option values printed under the product', () => {
+  const variants = [
+    { sku: 'v1', name: 'كت انتيك كامل للفتك من شركة AFE-٢٠١٦ وتحت', aliases: ['كت انتيك كامل للفتك من شركة AFE'], cost: 1400 },
+    { sku: 'v2', name: 'كت انتيك كامل للفتك من شركة AFE-٢٠١٧ وفوق', aliases: ['كت انتيك كامل للفتك من شركة AFE'], cost: 1600 },
+  ];
+  const [first] = parseSallaInvoicePages(pages, variants);
+  assert.equal(first.items[0].resolvedSku, 'v1'); // invoice says "موديل السيارة: ٢٠١٦ وتحت"
+  assert.equal(first.cost, 1400);
+});
