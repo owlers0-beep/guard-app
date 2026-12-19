@@ -45,10 +45,9 @@ export function parseCostCatalogRows(rows) {
     const name = variantName || [baseName, ...optionValues].filter(Boolean).join(' - ') || 'بدون اسم';
     const aliases = [...new Set([name, variantName, [baseName, ...optionValues].filter(Boolean).join(' - '), baseName].map(text).filter(Boolean))];
     const headerHasCost = Object.keys(row).some((h) => key(h) === 'cost' || key(h) === 'التكلفة');
-    const rawCost = headerHasCost
-      ? pick(row, ['Cost', 'التكلفة'])
-      : pick(row, ['DEF Buy Price', 'Buy Price', 'سعر الشراء']);
-    const n = amount(rawCost);
+    const buyPrice = amount(pick(row, ['DEF Buy Price', 'Buy Price', 'سعر الشراء']));
+    let n = headerHasCost ? amount(pick(row, ['Cost', 'التكلفة'])) : buyPrice;
+    if (!(n > 0)) n = buyPrice; // التكلفة صفر أو فاضية: نأخذ سعر الشراء
     const barcode = text(pick(row, ['BarCode', 'Variant BarCode', 'Barcode', 'الباركود']));
     products.push({
       sku, name, baseName, aliases, barcode: normSku(barcode), cost: n != null && n > 0 ? n : null,
@@ -83,7 +82,7 @@ export function mergeCostCatalog(existing, incoming) {
 }
 
 function indexCatalog(catalog) {
-  const sku = new Map(), barcode = new Map(), aliases = new Map();
+  const sku = new Map(), barcode = new Map(), aliases = new Map(), letters = new Map();
   const add = (map, k, item) => {
     if (!k) return;
     const list = map.get(k) || [];
@@ -93,9 +92,9 @@ function indexCatalog(catalog) {
   for (const p of catalog || []) {
     add(sku, normSku(p.sku), p);
     add(barcode, normSku(p.barcode), p);
-    for (const a of [p.name, ...(p.aliases || [])]) add(aliases, nameKey(a), p);
+    for (const a of [p.name, ...(p.aliases || [])]) { add(aliases, nameKey(a), p); add(letters, letterKey(a), p); }
   }
-  return { sku, barcode, aliases };
+  return { sku, barcode, aliases, letters };
 }
 
 function resolveProduct(line, index) {
@@ -110,8 +109,13 @@ function resolveProduct(line, index) {
   }
   const nk = nameKey(line.name);
   if (nk) {
-    const named = index.aliases.get(nk) || [];
-    if (named.length === 1 && !named[0].skuConflict) return { product: named[0], method: code ? 'name-mismatch' : 'name' };
+    // نفس الاسم لأكثر من خيار: ما فيه تضارب لو كلها بنفس التكلفة
+    const sameCost = (list) => list.length > 1 && list.every((p) => !p.skuConflict && p.cost != null && p.cost === list[0].cost);
+    let named = line.options?.length ? index.letters.get(letterKey(line.name + line.options.join(''))) || [] : [];
+    if (!named.length) named = index.aliases.get(nk) || [];
+    if (!named.length) named = index.letters.get(letterKey(line.name)) || [];
+    if (!named.length && line.nameLine2) named = index.letters.get(letterKey(line.name + line.nameLine2)) || [];
+    if ((named.length === 1 && !named[0].skuConflict) || sameCost(named)) return { product: named[0], method: code ? 'name-mismatch' : 'name' };
     if (named.length > 1 || named[0]?.skuConflict) return { conflict: true, method: 'name' };
     const tokens = (s) => nameKey(s).split(' ').filter((t) => t.length > 1);
     const a = new Set(tokens(line.name));
@@ -276,87 +280,150 @@ export function parseRoaaInvoices(rows, catalog) {
   return records;
 }
 
-function digitsInRow(row, minX, maxX) {
-  return row.items.filter((it) => it.x >= minX && it.x < maxX && /^[\d٠-٩۰-۹][\d٠-٩۰-۹,.٬٫]*$/.test(text(it.str)));
-}
-function rebuildPdfName(row) {
-  const parts = row.items.filter((it) => it.x >= 300 && text(it.str)).map((it) => text(it.str).normalize('NFKC'));
+/* ---------- فواتير سلة PDF ---------- */
+const compactArabic = (value) => text(value).normalize('NFKC').toLowerCase()
+  .replace(/[\u064B-\u065F\u0670]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي')
+  .replace(/[^ء-ي\p{L}\p{N}]+/gu, '');
+// ترتيب حروف النص العربي في PDF سلة مو مضمون (والمسافات تضيع)، فنقارن الأسماء بالحروف نفسها بغض النظر عن ترتيبها
+const letterKey = (value) => [...mapDigits(compactArabic(value)).replace(/ة/g, 'ه')].sort().join('');
+const isNumber = (s) => /^[\d٠-٩][\d٠-٩,.٬٫]*$/.test(text(s));
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
+function rebuildPdfName(items) {
   const groups = [];
-  for (const part of parts) {
+  for (const it of items.slice().sort((a, b) => a.x - b.x)) {
+    const part = text(it.str).normalize('NFKC');
+    if (!part) continue;
     const type = /\p{Script=Arabic}/u.test(part) ? 'ar' : 'other';
     const last = groups[groups.length - 1];
     if (last && last.type === type) last.text += part;
     else groups.push({ type, text: part });
   }
-  return groups.map((g) => g.type === 'ar' ? [...g.text].reverse().join('') : g.text).join(' ').trim();
+  return groups.reverse().map((g) => g.type === 'ar' ? [...g.text].reverse().join('') : g.text).join(' ').trim();
 }
-const compactArabic = (value) => text(value).normalize('NFKC').toLowerCase()
-  .replace(/[\u064B-\u065F\u0670]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي')
-  .replace(/[^ء-ي\p{L}\p{N}]+/gu, '');
 
+export function sallaPaymentMethod(value) {
+  const k = compactArabic(value);
+  if (/tamara|تمارا/.test(k)) return 'Tamara';
+  if (/tabby|تابي|تايب/.test(k)) return 'Tabby';
+  if (/emkan|امكان/.test(k)) return 'Emkan';
+  if (/applepay|ابلباي/.test(k)) return 'Apple Pay';
+  if (/mada|مدى|مدي/.test(k)) return 'Mada';
+  if (/creditcard|بطاقة|card/.test(k)) return 'Credit Card';
+  // shortcut: "مصرف الراجحي" محسوب تحويل بنكي (0%)، غيّره لو الراجحي يأخذ رسوم
+  if (/banktransfer|تحويل|مصرف|مرصف|الراجحي/.test(k)) return 'Bank Transfer';
+  if (/cash|كاش|نقد/.test(k)) return 'Cash';
+  return '';
+}
+
+function sallaDate(raw) {
+  const m = raw.match(/(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/i);
+  const month = m ? MONTHS.indexOf(m[2].toLowerCase()) + 1 : 0;
+  return month ? `${m[3]}-${String(month).padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+}
+
+// الفاتورة تبدأ بصفحة فيها "رقم الطلب"، وممكن تكمل في الصفحة اللي بعدها.
+// أعمدة جدول المنتجات تتحرك من فاتورة لفاتورة، فنحدد مكانها من سطر العناوين.
 export function parseSallaInvoicePages(pages, catalog) {
-  const records = [];
-  let pageNo = 0;
+  const invoices = [];
   for (const page of pages || []) {
-    pageNo++;
-    const rows = groupRows(page.items || [], 4);
-    const rawText = (page.items || []).map((i) => text(i.str)).join(' ');
-    const rowText = rows.map((r) => r.items.slice().reverse().map((i) => i.str).join(' '));
-    const itemLines = [];
-    for (const r of rows) {
-      if (r.y < 200 || r.y > 520) continue;
-      const qty = digitsInRow(r, 190, 300)[0];
-      const unit = digitsInRow(r, 100, 190)[0];
-      const lineTotal = digitsInRow(r, 0, 100)[0];
-      const name = rebuildPdfName(r);
-      if (!qty || !unit || !name || name.includes('@')) continue;
-      const lineAmount = lineTotal ? amount(lineTotal.str) : round2(amount(unit.str) * amount(qty.str));
-      itemLines.push({
-        sku: '', name, quantity: amount(qty.str) || 0, lineAmount,
-        baseIssue: lineTotal ? '' : 'مجموع سطر المنتج غير ظاهر في الفاتورة',
-      });
-    }
-    if (!itemLines.length) continue;
-    const full = rowText.join(' ');
-    const rowKeys = rows.map((r, i) => ({ row: r, key: compactArabic(rowText[i]) }));
-    let shippingAmount = null;
-    for (const x of rowKeys) {
-      if (!x.key.includes('تكلفةالشحن') && !x.key.includes('رسومالشحن') && !x.key.includes('shippingfee')) continue;
-      if (x.key.includes('مجانا')) shippingAmount = 0;
-      else {
-        const nums = digitsInRow(x.row, 0, 190).map((n) => amount(n.str)).filter((n) => n != null);
-        if (nums.length) shippingAmount = nums[nums.length - 1];
-      }
-      break;
-    }
-    const totalRow = rowKeys.find((x) => x.key.includes('اجماليالطلب') || x.key.includes('اجمايلالطلب') || x.key.includes('الاجمالي'));
-    const totals = totalRow ? digitsInRow(totalRow.row, 0, 190).map((n) => amount(n.str)).filter((n) => n != null) : [];
-    const productTotal = itemLines.reduce((sum, item) => sum + (item.lineAmount || 0), 0);
-    const revenue = totals.length ? totals[totals.length - 1] : shippingAmount == null ? null : round2(productTotal + shippingAmount);
-    if (shippingAmount == null && totals.length && Math.abs(revenue - productTotal) <= 0.05) shippingAmount = 0;
-    const baseFlags = [];
-    if (shippingAmount == null) baseFlags.push('رسوم الشحن غير واضحة');
-    if (!totals.length) baseFlags.push('إجمالي الفاتورة غير ظاهر؛ تم استخدام مجموع البنود');
-    if (totals.length && shippingAmount != null && Math.abs(revenue - productTotal - shippingAmount) > 0.05) baseFlags.push('إجمالي الفاتورة لا يطابق البنود ورسوم الشحن');
-    if (itemLines.some((it) => it.baseIssue)) baseFlags.push('بيانات أحد أسطر المنتجات غير مكتملة');
-    const arabicOrderMatch = compactArabic(full).match(/رقمالطلب(\d{4,})/);
-    const numberMatch = rawText.match(/#\s*(\d{3,})/) || rawText.match(/(?:فاتورة|invoice)\s*#?\s*(\d{3,})/i);
-    const orderNo = arabicOrderMatch?.[1] || (numberMatch ? numberMatch[1] : 'PDF-' + pageNo);
-    const payText = compactArabic(full) + ' ' + full.normalize('NFKC').toLowerCase();
-    let paymentMethod = '';
-    if (/tamara|تمارا/.test(payText)) paymentMethod = 'Tamara';
-    else if (/tabby|تابي/.test(payText)) paymentMethod = 'Tabby';
-    else if (/emkan|امكان/.test(payText)) paymentMethod = 'Emkan';
-    else if (/apple\s*pay|applepay|ابل\s*باي/.test(payText)) paymentMethod = 'Apple Pay';
-    else if (/mada|مدى|مدي/.test(payText)) paymentMethod = 'Mada';
-    else if (/credit\s*card|creditcard|بطاقةائتمانية|card/.test(payText)) paymentMethod = 'Credit Card';
-    else if (/bank\s*transfer|تحويل/.test(payText)) paymentMethod = 'Bank Transfer';
-    else if (/cash|كاش|نقد/.test(payText)) paymentMethod = 'Cash';
-    const dateMatch = rawText.match(/(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+\d{1,2}\s+[A-Za-z]+\s+\d{4}(?:\s+\d{1,2}:\d{2}\s*(?:AM|PM))?/i);
-    records.push(recalculateAccountingRecord({
-      id: 'salla:' + orderNo, orderNo, source: 'سلة PDF', date: dateMatch ? dateMatch[0] : '',
-      paymentMethod, paymentConflict: false, revenue, shippingAmount, items: itemLines, baseFlags,
-    }, catalog));
+    const rows = groupRows(page.items || [], 4).map((r) => ({ r, key: compactArabic(r.items.slice().reverse().map((i) => i.str).join(' ')) }));
+    if (!invoices.length || rows.some((x) => x.key.includes('رقمالطلب'))) invoices.push({ rows: [], raw: '' });
+    const inv = invoices[invoices.length - 1];
+    inv.rows.push(...rows);
+    inv.raw += ' ' + (page.items || []).map((i) => text(i.str)).join(' ');
   }
+  const records = [];
+  invoices.forEach((inv, n) => {
+    const rec = parseSallaInvoice(inv.rows, inv.raw, n + 1);
+    if (rec) records.push(recalculateAccountingRecord(rec, catalog));
+  });
   return records;
+}
+
+function tableColumns(row) {
+  const words = [];
+  for (const it of row.items.slice().sort((a, b) => a.x - b.x)) {
+    const last = words[words.length - 1];
+    if (last && it.x - last.maxX < 15) { last.items.push(it); last.maxX = it.x; }
+    else words.push({ items: [it], minX: it.x, maxX: it.x });
+  }
+  const find = (label) => {
+    const w = words.find((x) => letterKey(x.items.map((i) => i.str).join('')) === letterKey(label));
+    return w ? (w.minX + w.maxX) / 2 : null;
+  };
+  return { qty: find('الكمية'), price: find('السعر'), total: find('المجموع') };
+}
+
+// سطر خيار: اسم الخيار يمين وقيمته يسار، وبينهم فراغ كبير
+function optionValue(items) {
+  const sorted = items.slice().sort((a, b) => a.x - b.x);
+  let cut = -1, gap = 40;
+  for (let i = 1; i < sorted.length; i++) if (sorted[i].x - sorted[i - 1].x > gap) { gap = sorted[i].x - sorted[i - 1].x; cut = i; }
+  return cut > 0 ? rebuildPdfName(sorted.slice(0, cut)) : '';
+}
+
+function parseSallaInvoice(rows, raw, n) {
+  const rowNumbers = (r) => r.items.filter((i) => isNumber(i.str));
+  const lastAmount = (x) => { const a = rowNumbers(x.r).map((i) => amount(i.str)).filter((v) => v != null); return a.length ? a[a.length - 1] : null; };
+  const numberNear = (r, x, tol) => x == null ? null : rowNumbers(r).find((i) => Math.abs(i.x - x) <= tol) || null;
+
+  const orderRow = rows.find((x) => x.key.includes('رقمالطلب'));
+  const orderItem = orderRow && orderRow.r.items.find((i) => /^\d{5,}$/.test(text(i.str)));
+  const invoiceNo = raw.match(/#\s*(\d{3,})/);
+  const orderNo = orderItem ? text(orderItem.str) : invoiceNo ? invoiceNo[1] : 'PDF-' + n;
+
+  const items = [];
+  let cols = null, line = null, inOptions = false, inTable = false, cartTotal = null;
+  for (const x of rows) {
+    if (x.key.includes('المنتج') && x.key.includes('الكمية')) { cols = tableColumns(x.r); inTable = true; continue; }
+    if (!inTable) continue;
+    if (x.key.includes('مجموعالسلة')) { cartTotal = lastAmount(x); inTable = false; continue; }
+    const qty = numberNear(x.r, cols.qty, 30);
+    const price = numberNear(x.r, cols.price, 40);
+    const total = numberNear(x.r, cols.total, 40);
+    const nameItems = x.r.items.filter((i) => cols.qty != null && i.x > cols.qty + 35);
+    if (qty && (price || total)) {
+      const quantity = amount(qty.str) || 0;
+      line = {
+        sku: '', name: rebuildPdfName(nameItems), quantity,
+        lineAmount: total ? amount(total.str) : round2(amount(price.str) * quantity),
+        baseIssue: total ? '' : 'مجموع سطر المنتج غير ظاهر في الفاتورة',
+      };
+      items.push(line);
+      inOptions = false;
+    } else if (x.key.includes('خياراتالمنتج')) {
+      inOptions = true;
+    } else if (line && inOptions && nameItems.length) {
+      const value = optionValue(nameItems); // "المقاس: ٣ انش" → "٣ انش"
+      if (value) (line.options = line.options || []).push(value);
+    } else if (line && !inOptions && nameItems.length && !(x.key.includes('المنتج') && x.key.includes('السعر'))) {
+      line.nameLine2 = ((line.nameLine2 || '') + ' ' + rebuildPdfName(nameItems)).trim(); // تكملة الاسم أو وصف تحته
+    }
+  }
+  // منتج "شحن" بسعر صفر: رسوم شحن مو منتج
+  const products = items.filter((i) => !(letterKey(i.name) === letterKey('شحن') && !i.lineAmount));
+  if (!items.length) return null;
+
+  const findRow = (re) => rows.find((x) => re.test(x.key));
+  const shipRow = findRow(/تكلفةالشحن|رسومالشحن|shippingfee/);
+  let shippingAmount = shipRow ? (shipRow.key.includes('مجانا') ? 0 : lastAmount(shipRow)) : null;
+  const totalRow = findRow(/اجماليالطلب|اجمايلالطلب/);
+  const discountRow = findRow(/اجماليالخصم|اجمايلالخصم/);
+  const discount = discountRow ? Math.abs(lastAmount(discountRow) || 0) : 0;
+  const productTotal = cartTotal != null ? cartTotal : items.reduce((sum, i) => sum + (i.lineAmount || 0), 0);
+  const revenue = totalRow ? lastAmount(totalRow) : shippingAmount == null ? null : round2(productTotal - discount + shippingAmount);
+  if (shippingAmount == null && revenue != null && Math.abs(revenue - productTotal + discount) <= 0.05) shippingAmount = 0;
+
+  const baseFlags = [];
+  if (shippingAmount == null) baseFlags.push('رسوم الشحن غير واضحة');
+  if (!totalRow) baseFlags.push('إجمالي الفاتورة غير ظاهر؛ تم استخدام مجموع البنود');
+  if (totalRow && shippingAmount != null && Math.abs(revenue - productTotal + discount - shippingAmount) > 0.05) baseFlags.push('إجمالي الفاتورة لا يطابق البنود ورسوم الشحن');
+  if (products.some((i) => i.baseIssue)) baseFlags.push('بيانات أحد أسطر المنتجات غير مكتملة');
+  const payRow = rows.find((x) => x.key.includes('طريقةالدفع'));
+  return {
+    id: 'salla:' + orderNo, orderNo, source: 'سلة PDF', date: sallaDate(raw),
+    paymentMethod: payRow ? sallaPaymentMethod(payRow.key.split('طريقةالدفع')[1]) : '',
+    paymentConflict: false, revenue, shippingAmount, items: products, baseFlags,
+  };
 }

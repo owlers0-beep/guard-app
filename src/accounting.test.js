@@ -22,3 +22,9 @@ test('a manual payment method on a Roaa invoice is kept', () => {
   const salla = rec({ id: 'salla:5', orderNo: '5', source: 'سلة PDF', paymentMethod: 'Mada', revenue: 10, items: [] });
   assert.equal(combineSources([roaa, salla], catalog)[0].paymentMethod, 'Cash');
 });
+
+test('a product with cost 0 uses its buy price', async () => {
+  const { parseCostCatalogRows } = await import('./accounting.js');
+  const [p] = parseCostCatalogRows([{ 'Product Name': 'دبة', 'Product SKU': 'b000189', Cost: 0, 'DEF Buy Price': 538 }]);
+  assert.equal(p.cost, 538);
+});
