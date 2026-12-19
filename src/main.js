@@ -8,10 +8,10 @@ import { readPdf } from './pdfio.js';
 import { startScanner, stopScanner, isNative } from './scanner.js';
 import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64 } from './io.js';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
-import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord } from './accounting.js';
+import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources } from './accounting.js';
 
 /* ================= الحالة ================= */
-const S = { items: [], docs: [], meta: {}, queue: [], accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '' }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
+const S = { items: [], docs: [], meta: {}, queue: [], accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
 let itemMap = new Map();
 let numIndex = new Map();
 let scan = null;
@@ -385,13 +385,21 @@ function accountingMergeOrders(existing, incoming) {
   return [...byId.values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 }
 
+// يُعاد الحساب فقط لما تتغيّر قائمة الفواتير (كل تعديل يسوي مصفوفة جديدة)
+let combinedFor = null, combined = [];
+function accountingOrders() {
+  const orders = S.accounting.orders || [];
+  if (combinedFor !== orders) { combinedFor = orders; combined = combineSources(orders, S.accounting.catalog || []); }
+  return combined;
+}
+
 function refreshAccountingCatalog() {
   S.accounting.orders = (S.accounting.orders || []).map((order) => recalculateAccountingRecord(order, S.accounting.catalog || []));
 }
 
 
 function editAccountingOrder(orderId) {
-  const order = (S.accounting.orders || []).find((o) => o.id === orderId);
+  const order = accountingOrders().find((o) => o.id === orderId);
   if (!order) return;
   const itemFields = (order.items || []).map((item, index) =>
     '<label class="accounting-edit-line"><span>' + esc(item.name || item.sku || 'منتج') + ' · ' + esc(item.quantity) + ' حبة</span><input type="number" min="0" step="0.01" data-item-cost="' + index + '" placeholder="تكلفة الوحدة" value="' + (item.manualUnitCost ?? item.unitCost ?? '') + '"></label>'
@@ -417,7 +425,7 @@ function removeAccountingSource(key) {
 }
 function clearAccountingData() {
   if (!confirm('مسح كل بيانات المحاسبة المستوردة؟ لا يمكن التراجع عن ذلك.')) return;
-  S.accounting = { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
+  S.accounting = { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
   save(true); render(); toast('تم مسح بيانات المحاسبة');
 }
 
@@ -433,8 +441,8 @@ function accountingPaymentLabel(method) {
 }
 
 function viewAccounting() {
-  const ac = S.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
-  const orders = ac.orders || [];
+  const ac = S.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
+  const orders = accountingOrders();
   const catalog = ac.catalog || [];
   const revenue = orders.reduce((sum, o) => sum + (o.revenue || 0), 0);
   const costKnown = orders.filter((o) => o.cost != null).reduce((sum, o) => sum + o.cost, 0);
@@ -496,7 +504,7 @@ function viewAccounting() {
       '<section class="accounting-table-panel">' +
         '<div class="panel-heading"><div><h2>سجل الفواتير</h2><span>' + filtered.length + ' نتيجة · ' + flagged + ' تحتاج مراجعة</span></div><div class="accounting-toolbar"><input id="accountingQ" value="' + esc(ac.query || '') + '" placeholder="ابحث برقم الفاتورة أو المنتج"><button data-accounting-filter="all" class="' + (ac.filter === 'all' ? 'on' : '') + '">الكل</button><button data-accounting-filter="review" class="' + (ac.filter === 'review' ? 'on' : '') + '">تحتاج مراجعة</button></div></div>' +
         '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>رقم الطلب</th><th>التاريخ</th><th>طريقة الدفع</th><th>إجمالي الطلب</th><th>تكلفة المنتجات</th><th>رسوم الدفع</th><th>الشحن</th><th>صافي الربح</th><th>الهامش</th><th>الحالة / الملاحظات</th><th>إجراء</th></tr></thead><tbody>' +
-        (rows || '<tr><td colspan="10" class="accounting-empty">استورد ملف رواء أو فواتير سلة لعرض التقرير.</td></tr>') +
+        (rows || '<tr><td colspan="11" class="accounting-empty">استورد ملف رواء أو فواتير سلة لعرض التقرير.</td></tr>') +
         '</tbody></table></div>' +
         (filtered.length > shown.length ? '<div class="hint accounting-limit">يعرض أول ' + shown.length + ' من ' + filtered.length + ' فاتورة. استخدم البحث لتحديد النتائج.</div>' : '') +
       '</section>' +
@@ -619,7 +627,7 @@ async function importBackup(file) {
     S.docs = st.docs || [];
     S.meta = st.meta || {};
     S.queue = st.queue || [];
-    S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
+    S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
     for (const [id, img] of Object.entries(data.images || {})) await dbSet('img:' + id, img);
     buildIndex();
     save(true);
@@ -765,13 +773,13 @@ function countItem(it) {
   updateMult();
 }
 
-// ضرب عدد آخر صنف ممسوح فقط (مرة وحدة). أي مسحة بعدها تزيد واحد بس.
+// ×n: آخر مسحة تصير n قطع بدل قطعة وحدة (مرة وحدة). أي مسحة بعدها تزيد واحد بس.
 function multiplyLast(n) {
   if (!scan || scan.mode !== 'inv' || !scan.last || scan.multDone) return;
   const it = itemMap.get(scan.last);
   if (!it || it.counted < 1) return;
   const prev = it.counted;
-  it.counted = prev * n;
+  it.counted = prev + n - 1;
   it.t = true;
   save();
   scan.history.push({ sku: it.sku, prev });
@@ -963,7 +971,8 @@ document.addEventListener('click', async (e) => {
       break;
     case 'wipe':
       if (confirm('حذف كل الأصناف والطلبات والفواتير؟ ما يمكن التراجع.')) {
-        S.items = []; S.docs = []; S.meta = {}; S.queue = []; S.accounting = { catalog: [], orders: [], sources: {}, filter: 'all', query: '' }; buildIndex(); save(true); render(); toast('تم الحذف');
+        S.docs.forEach((d) => dbDel('img:' + d.id));
+        S.items = []; S.docs = []; S.meta = {}; S.queue = []; S.accounting = { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }; buildIndex(); save(true); render(); toast('تم الحذف');
       }
       break;
     case 'stop-scan': endScan(); break;
@@ -1006,14 +1015,15 @@ try {
     const st = await dbGet('state');
     if (st) {
       S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || [];
-      S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '' };
+      S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
       const catalog = S.accounting.catalog || [];
       const oldOrders = S.accounting.orders || [];
-      const migratedOrders = oldOrders.map((order) => order.source === 'رواء CSV' && order.paymentMethod
+      const migratedOrders = S.accounting.roaaPaymentCleared ? oldOrders : oldOrders.map((order) => order.source === 'رواء CSV' && order.paymentMethod
         ? recalculateAccountingRecord({ ...order, paymentMethod: '', paymentConflict: false }, catalog)
         : order);
-      if (migratedOrders.some((order, index) => order !== oldOrders[index])) {
+      if (!S.accounting.roaaPaymentCleared) {
         S.accounting.orders = migratedOrders;
+        S.accounting.roaaPaymentCleared = true;
         save(true);
       }
     }
