@@ -43,8 +43,17 @@ export async function saveAndShareMany(files, title) {
   }
 }
 
+// CSV: نفك الترميز بأنفسنا (UTF-8، أو Windows-1256 من إكسل العربي) — XLSX يقرأه Latin-1 ويكسّر العربي
 export function readSheet(buf) {
-  const wb = XLSX.read(buf, { type: 'array' });
+  const b = new Uint8Array(buf);
+  const isExcel = (b[0] === 0x50 && b[1] === 0x4b) || (b[0] === 0xd0 && b[1] === 0xcf); // xlsx (zip) / xls
+  if (!isExcel) {
+    let csv = new TextDecoder('utf-8').decode(b);
+    if (csv.includes('\uFFFD')) csv = new TextDecoder('windows-1256').decode(b);
+    const ws = XLSX.read(csv, { type: 'string', raw: true }).Sheets;
+    return XLSX.utils.sheet_to_json(ws[Object.keys(ws)[0]], { defval: '' });
+  }
+  const wb = XLSX.read(b, { type: 'array' });
   const ws = wb.Sheets[wb.SheetNames[0]];
   return XLSX.utils.sheet_to_json(ws, { defval: '' });
 }
