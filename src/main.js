@@ -6,7 +6,7 @@ import { esc, normSku, numKey, resolveScan, matchLine } from './util.js';
 import { parseSallaRows, parseOrderPage, parseInvoicePage } from './parsers.js';
 import { readPdf } from './pdfio.js';
 import { startScanner, stopScanner, isNative } from './scanner.js';
-import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64 } from './io.js';
+import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64, exportMonthlyReport, PAYMENT_GROUPS } from './io.js';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources } from './accounting.js';
 
@@ -389,7 +389,11 @@ function accountingMergeOrders(existing, incoming) {
 let combinedFor = null, combined = [];
 function accountingOrders() {
   const orders = S.accounting.orders || [];
-  if (combinedFor !== orders) { combinedFor = orders; combined = combineSources(orders, S.accounting.catalog || []); }
+  if (combinedFor !== orders) {
+    combinedFor = orders;
+    // ترتيب القالب الشهري: حسب رقم الطلب
+    combined = combineSources(orders, S.accounting.catalog || []).sort((a, b) => String(a.orderNo).localeCompare(String(b.orderNo), 'en', { numeric: true }));
+  }
   return combined;
 }
 
@@ -440,6 +444,21 @@ function accountingPaymentLabel(method) {
   return method;
 }
 
+// ملخص حسب طريقة الدفع (مثل "لوحة التحكم" في القالب الشهري)
+function paymentSummary(orders) {
+  if (!orders.length) return '';
+  const groups = new Map([...PAYMENT_GROUPS, 'غير محدد'].map((p) => [p, { count: 0, sales: 0, profit: 0 }]));
+  for (const o of orders) {
+    const label = accountingPaymentLabel(o.paymentMethod);
+    const g = groups.get(PAYMENT_GROUPS.includes(label) ? label : 'غير محدد');
+    g.count++; g.sales += o.revenue || 0; g.profit += o.profit || 0;
+  }
+  const rows = [...groups].filter(([p, g]) => g.count || p !== 'غير محدد')
+    .map(([p, g]) => '<tr><td>' + esc(p) + '</td><td>' + g.count + '</td><td>' + accountingMoney(g.sales) + '</td><td>' + accountingMoney(g.profit) + '</td></tr>').join('');
+  return '<section class="accounting-table-panel accounting-payments"><div class="panel-heading"><div><h2>حسب طريقة الدفع</h2><span>الربح من الطلبات المكتملة فقط</span></div></div>' +
+    '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>طريقة الدفع</th><th>عدد الطلبات</th><th>إجمالي المبيعات</th><th>إجمالي الربح</th></tr></thead><tbody>' + rows + '</tbody></table></div></section>';
+}
+
 function viewAccounting() {
   const ac = S.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
   const orders = accountingOrders();
@@ -460,7 +479,6 @@ function viewAccounting() {
     const skuConflict = (o.items || []).some((i) => /SKU مختلف|SKU أو اسم|SKU طابق/.test(i.issue || ''));
     return '<tr class="accounting-row' + (o.needsReview ? ' needs-review' : '') + (skuConflict ? ' sku-conflict' : '') + '">' +
       '<td><strong>' + esc(o.orderNo || '—') + '</strong><small>' + esc(o.source || '') + '</small></td>' +
-      '<td>' + esc(o.date || '—') + '</td>' +
       '<td>' + esc(accountingPaymentLabel(o.paymentMethod)) + '</td>' +
       '<td>' + accountingMoney(o.revenue) + '</td>' +
       '<td>' + accountingMoney(o.cost) + '</td>' +
@@ -486,13 +504,14 @@ function viewAccounting() {
   $('#view').innerHTML =
     '<section class="accounting-page">' +
       '<div class="page-heading accounting-heading"><div><span class="eyebrow">مساحة العمل <b>／</b> التقارير المالية</span><h1>المحاسبة</h1><p>احسب تكلفة المنتجات والرسوم وصافي الربح من ملفات سلة ورواء.</p></div>' +
-      '<button class="big green accounting-print" data-act="accounting-print">تصدير التقرير PDF</button></div>' +
+      '<div class="accounting-actions"><button class="big green accounting-print" data-act="accounting-excel">تصدير Excel (القالب الشهري)</button><button class="big accounting-print" data-act="accounting-print">تصدير التقرير PDF</button></div></div>' +
       '<div class="accounting-kpis">' +
         '<article class="metric-card"><span>إجمالي المبيعات</span><strong>' + accountingMoney(revenue) + '</strong><small>' + orders.length + ' فاتورة مستوردة</small></article>' +
         '<article class="metric-card"><span>تكلفة المنتجات المعروفة</span><strong>' + accountingMoney(costKnown) + '</strong><small>' + catalog.length + ' منتج/خيار في الكتالوج</small></article>' +
         '<article class="metric-card metric-accent"><span>صافي الربح المحسوب</span><strong>' + accountingMoney(profit) + '</strong><small>من ' + profitOrders.length + ' فاتورة مكتملة</small></article>' +
         '<article class="metric-card ' + (flagged ? 'metric-warn' : '') + '"><span>تحتاج مراجعة</span><strong>' + flagged + '</strong><small>' + conflictProducts + ' تعارض SKU في الكتالوج · ' + unknownProducts + ' تكلفة غير مسجلة</small></article>' +
       '</div>' +
+      paymentSummary(orders) +
       '<section class="accounting-imports">' +
         '<article class="accounting-import-card"><span class="accounting-step">01 · ملف رواء</span><h2>استيراد تقرير الفواتير</h2><p>اقرأ بيانات الفواتير من رواء؛ تُقرأ طريقة الدفع من فواتير سلة حسب قالبك.</p><label class="accounting-upload">اختيار ملف CSV / Excel<input type="file" id="fAccountingCsv" accept=".csv,.xlsx,.xls" hidden></label></article>' +
         '<article class="accounting-import-card"><span class="accounting-step">02 · فواتير سلة</span><h2>استيراد ملف PDF</h2><p>اقرأ الفواتير متعددة الصفحات وطابق أسماء المنتجات مع كتالوج التكاليف.</p><label class="accounting-upload">اختيار ملف PDF<input type="file" id="fAccountingPdf" accept=".pdf,application/pdf" hidden></label></article>' +
@@ -503,8 +522,8 @@ function viewAccounting() {
       (skuNotes.size ? '<section class="accounting-issues"><div><h2>ملاحظات SKU والمطابقة</h2><p>راجِع الاختلافات قبل اعتماد صافي الربح.</p></div><ul>' + notes + '</ul></section>' : '') +
       '<section class="accounting-table-panel">' +
         '<div class="panel-heading"><div><h2>سجل الفواتير</h2><span>' + filtered.length + ' نتيجة · ' + flagged + ' تحتاج مراجعة</span></div><div class="accounting-toolbar"><input id="accountingQ" value="' + esc(ac.query || '') + '" placeholder="ابحث برقم الفاتورة أو المنتج"><button data-accounting-filter="all" class="' + (ac.filter === 'all' ? 'on' : '') + '">الكل</button><button data-accounting-filter="review" class="' + (ac.filter === 'review' ? 'on' : '') + '">تحتاج مراجعة</button></div></div>' +
-        '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>رقم الطلب</th><th>التاريخ</th><th>طريقة الدفع</th><th>إجمالي الطلب</th><th>تكلفة المنتجات</th><th>رسوم الدفع</th><th>الشحن</th><th>صافي الربح</th><th>الهامش</th><th>الحالة / الملاحظات</th><th>إجراء</th></tr></thead><tbody>' +
-        (rows || '<tr><td colspan="11" class="accounting-empty">استورد ملف رواء أو فواتير سلة لعرض التقرير.</td></tr>') +
+        '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>رقم الطلب</th><th>طريقة الدفع</th><th>قيمة الطلب الإجمالية</th><th>تكلفة الطلب</th><th>رسوم الدفع</th><th>رسوم الشحن</th><th>صافي الربح بعد جميع الرسوم</th><th>هامش الربح %</th><th>الحالة / الملاحظات</th><th>إجراء</th></tr></thead><tbody>' +
+        (rows || '<tr><td colspan="10" class="accounting-empty">استورد ملف رواء أو فواتير سلة لعرض التقرير.</td></tr>') +
         '</tbody></table></div>' +
         (filtered.length > shown.length ? '<div class="hint accounting-limit">يعرض أول ' + shown.length + ' من ' + filtered.length + ' فاتورة. استخدم البحث لتحديد النتائج.</div>' : '') +
       '</section>' +
@@ -982,6 +1001,12 @@ document.addEventListener('click', async (e) => {
     case 'accounting-edit': editAccountingOrder(el.dataset.orderId); break;
     case 'accounting-remove-source': removeAccountingSource(el.dataset.sourceKey); break;
     case 'accounting-clear-all': clearAccountingData(); break;
+    case 'accounting-excel':
+      try {
+        busy('جاري تجهيز تقرير الشهر…');
+        await exportMonthlyReport(accountingOrders().map((o) => ({ orderNo: o.orderNo, payment: accountingPaymentLabel(o.paymentMethod), revenue: o.revenue, cost: o.cost, shipping: o.shipping })));
+      } catch (err) { alert('تعذّر التصدير: ' + (err.message || err)); } finally { busy(); }
+      break;
     case 'accounting-print':
       S.accounting.printing = true; render();
       document.body.classList.add('printing-accounting');
