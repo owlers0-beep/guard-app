@@ -5,6 +5,7 @@ import { sounds, unlockAudio } from './sound.js';
 import { esc, normSku, numKey, resolveScan, matchLine } from './util.js';
 import { parseSallaRows, parseOrderPage, parseInvoicePage } from './parsers.js';
 import { readPdf } from './pdfio.js';
+import { parseInvoiceOcr } from './ocr.js';
 import { startScanner, stopScanner, isNative } from './scanner.js';
 import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64, exportMonthlyReport, PAYMENT_GROUPS } from './io.js';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
@@ -323,7 +324,7 @@ async function importDoc(file, type) {
   try {
     busy('جاري قراءة الملف…');
     const buf = await file.arrayBuffer();
-    const pages = await readPdf(buf, { images: type === 'order', onProgress: (i, n) => busy(`جاري قراءة الصفحة ${i} من ${n}…`) });
+    const pages = await readPdf(buf, { images: type === 'order', ocr: type === 'invoice', onProgress: (i, n) => busy(`جاري قراءة الصفحة ${i} من ${n}…`) });
     if (type === 'order') {
       let added = 0, dups = 0, skipped = 0;
       for (const p of pages) {
@@ -340,19 +341,31 @@ async function importDoc(file, type) {
       render();
       toast(`تمت إضافة ${added} طلب` + (dups ? ` • ${dups} مكرر` : '') + (skipped ? ` • ${skipped} صفحة ما قدرت أقرأها` : ''));
     } else {
-      let lines = [], title = '', totalQty = null;
+      // كل صفحة مصوّرة فاتورة مستقلة، وصفحات النص تنضم لنفس الفاتورة لين يتغير رقمها
+      const docs = [];
+      let cur = null, unsure = 0;
       for (const p of pages) {
-        const r = parseInvoicePage(p.items);
-        lines = lines.concat(r.lines);
-        if (!title && r.title) title = r.title;
-        if (r.totalQty !== null) totalQty = r.totalQty;
+        const ocr = p.ocrText !== null && p.ocrText !== undefined;
+        const r = ocr ? parseInvoiceOcr(p.ocrText) : parseInvoicePage(p.items);
+        if (ocr && !r.lines.length) continue;
+        if (!cur || ocr || (r.title && cur.title && r.title !== cur.title)) {
+          cur = { title: '', lines: [], totalQty: null, ocr };
+          docs.push(cur);
+        }
+        cur.lines = cur.lines.concat(r.lines);
+        if (!cur.title && r.title) cur.title = r.title;
+        if (r.totalQty !== null && r.totalQty !== undefined) cur.totalQty = r.totalQty;
+        if (ocr && !r.complete) unsure++;
       }
+      const found = docs.filter((d) => d.lines.length);
       busy();
-      if (!lines.length) { alert('ما قدرت أقرأ أصناف من هذي الفاتورة. ممكن شكلها مختلف — ارسلها لي وأضبط القراءة.'); return; }
-      S.docs.unshift({ id: uid(), type: 'invoice', number: title || file.name.replace(/\.pdf$/i, ''), customer: '', lines, totalQty, created: Date.now() });
+      if (!found.length) { alert('ما قدرت أقرأ أصناف من هذي الفاتورة. ممكن شكلها مختلف — ارسلها لي وأضبط القراءة.'); return; }
+      const base = file.name.replace(/\.pdf$/i, '');
+      found.forEach((d, i) => S.docs.unshift({ id: uid(), type: 'invoice', number: d.title || (found.length > 1 ? `${base} (${i + 1})` : base), customer: '', lines: d.lines, totalQty: d.totalQty, created: Date.now() }));
       save(true);
       render();
-      toast(`تمت قراءة ${lines.length} صنف — راجعها قبل ما تبدأ`);
+      const n = found.reduce((a, d) => a + d.lines.length, 0);
+      toast(`تمت قراءة ${n} صنف` + (found.length > 1 ? ` من ${found.length} فواتير` : '') + (unsure ? ` • ⚠️ ${unsure} فاتورة مجموعها ما يطابق، راجع أصنافها` : ' — راجعها قبل ما تبدأ'));
     }
   } catch (e) {
     busy();
