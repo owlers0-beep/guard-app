@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node scripts/copy-ocr.mjs && vite build",
     "test": "node --test"
   },
   "dependencies": {
@@ -17,6 +17,8 @@
     "jsbarcode": "3.11.6",
     "jspdf": "2.5.1",
     "pdfjs-dist": "4.4.168",
+    "tesseract.js": "5.1.1",
+    "@tesseract.js-data/eng": "1.0.0",
     "xlsx": "0.18.5",
     "@capacitor/app": "^6.0.0"
   },
