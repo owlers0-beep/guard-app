@@ -74,51 +74,118 @@ function invItemByCode(code) {
 /* ================= الواجهة العامة ================= */
 const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['accounting', '📊', 'المحاسبة'], ['settings', '⚙️', 'الإعدادات']];
 
+// الشاشة الرئيسية: جارد شمس، وكل قسم في TABS كوكب يدور حولها.
+// قسم جديد في TABS = كوكب جديد تلقائياً (الزوايا تتوزع بالتساوي فما يتصادمون).
+const PLANET_HUES = [158, 42, 205, 280, 28, 120, 330, 190];
 function viewHome() {
-  const desktop = window.matchMedia('(min-width: 900px)').matches;
-  const links = desktop ? [
-    ['inv', 'M700 370 C630 270 510 195 378 155'],
-    ['orders', 'M700 370 C770 270 890 195 1022 155'],
-    ['invoices', 'M700 370 C875 355 1050 390 1218 444'],
-    ['labels', 'M700 370 C700 455 700 530 700 607'],
-    ['settings', 'M700 370 C525 355 350 390 182 444'],
-    ['accounting', 'M700 370 C890 345 1090 370 1246 422'],
-  ] : [
-    ['inv', 'M180 250 C180 205 180 145 180 58'],
-    ['orders', 'M180 250 C220 224 258 190 302 160'],
-    ['invoices', 'M180 250 C212 292 242 336 264 394'],
-    ['labels', 'M180 250 C148 292 118 336 96 394'],
-    ['settings', 'M180 250 C140 224 102 190 58 160'],
-    ['accounting', 'M180 250 C180 315 180 380 180 445'],
-  ];
-  const viewBox = desktop ? '0 0 1400 740' : '0 0 360 500';
+  const n = TABS.length;
+  const rings = n > 4 ? 3 : 2;
+  const radius = (k) => 26 + k * (17 / (rings - 1)); // % من عرض النظام
+  const orbits = [...new Set(TABS.map((_, i) => radius(i % rings)))];
   $('#view').innerHTML = `
     <section class="home-screen" aria-label="القائمة الرئيسية">
-      <div class="home-intro"><span>مساحة عمل جارد</span><p>كل أدوات التشغيل والمحاسبة في مكان واحد</p></div>
-      <div class="hub-stage">
-        <svg class="hub-lines" viewBox="${viewBox}" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <filter id="hub-glow" x="-60%" y="-60%" width="220%" height="220%">
-              <feGaussianBlur stdDeviation="3" result="blur" />
-              <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-            </filter>
-          </defs>
-          ${links.map(([key, d]) => `<path class="hub-link" data-link="${key}" d="${d}" />`).join('')}
-          <circle class="hub-core" cx="${desktop ? 700 : 180}" cy="${desktop ? 370 : 250}" r="5" />
-        </svg>
-        <div class="hub-brand" aria-label="جارد">
-          <span class="hub-flourish" aria-hidden="true">✦</span>
-          <h1>جارد</h1>
-          <span class="hub-tagline">إدارة المخزون</span>
-          <span class="hub-flourish lower" aria-hidden="true">· ✧ ·</span>
-        </div>
-        ${TABS.map(([key, icon, label]) => `<button class="hub-node hub-${key}" data-tab="${key}" data-hub="${key}" aria-label="${label}"><span class="hub-node-icon" aria-hidden="true">${icon}</span><span class="hub-node-label">${label}</span></button>`).join('')}
+      <div class="sky" aria-hidden="true"></div>
+      <div class="sky-facts" aria-hidden="true"></div>
+      <div class="solar">
+        ${orbits.map((r) => `<i class="orbit-ring" style="--r:${r}%"></i>`).join('')}
+        <div class="sun" aria-label="جارد"><span class="sun-name">جارد</span><span class="sun-tag">إدارة المخزون</span></div>
+        ${TABS.map(([key, icon, label], i) => `
+          <div class="orbit" style="--a:${Math.round((360 / n) * i)}deg">
+            <div class="planet-pos" style="--r:${radius(i % rings)}%">
+              <button class="planet" data-tab="${key}" style="--h:${PLANET_HUES[i % PLANET_HUES.length]}" aria-label="${label}">
+                <span class="planet-icon" aria-hidden="true">${icon}</span><span class="planet-label">${label}</span>
+              </button>
+            </div>
+          </div>`).join('')}
       </div>
-      <p class="hub-hint">اختر أحد الأقسام للبدء</p>
+      <p class="home-hint">اختر كوكباً للبدء</p>
     </section>`;
+  startSkyFacts();
+}
+
+// معلومات من البيانات تظهر وتختفي بهدوء في أماكن عشوائية خارج النظام الشمسي
+function skyFacts() {
+  const fmt = (v) => new Intl.NumberFormat('ar-SA', { maximumFractionDigits: 0 }).format(v);
+  const counted = S.items.filter((i) => i.t || i.counted > 0).length;
+  const openOrders = S.docs.filter((d) => d.type === 'order' && !docComplete(d)).length;
+  const invoices = S.docs.filter((d) => d.type === 'invoice').length;
+  const labels = S.queue.reduce((a, q) => a + q.copies, 0);
+  const orders = S.accounting.orders?.length ? accountingOrders() : [];
+  const sales = orders.reduce((a, o) => a + (o.revenue || 0), 0);
+  const profit = orders.reduce((a, o) => a + (o.profit || 0), 0);
+  return [
+    S.items.length && `${fmt(S.items.length)} صنف في المخزون`,
+    counted && `${fmt(counted)} صنف تمت مراجعته`,
+    openOrders && `${fmt(openOrders)} طلب قيد التجهيز`,
+    invoices && `${fmt(invoices)} فاتورة مورّد`,
+    labels && `${fmt(labels)} ملصق في قائمة الطباعة`,
+    orders.length && `${fmt(orders.length)} طلب في المحاسبة`,
+    sales && `المبيعات ${fmt(sales)} ر.س`,
+    profit && `صافي الربح ${fmt(profit)} ر.س`,
+    S.accounting.catalog?.length && `${fmt(S.accounting.catalog.length)} منتج بتكلفته`,
+  ].filter(Boolean);
+}
+
+let skyTimer;
+function startSkyFacts() {
+  clearInterval(skyTimer);
+  const facts = skyFacts();
+  if (!facts.length) return;
+  let next = Math.floor(Math.random() * facts.length);
+  const show = () => {
+    const layer = $('.sky-facts');
+    if (!layer) { clearInterval(skyTimer); return; }
+    const box = layer.getBoundingClientRect();
+    const solar = $('.solar').getBoundingClientRect();
+    const hint = $('.home-hint').getBoundingClientRect();
+    const el = document.createElement('span');
+    el.className = 'sky-fact';
+    el.textContent = facts[next++ % facts.length];
+    layer.appendChild(el);
+    const half = el.offsetWidth / 2 + 10;
+    // نقطة عشوائية خارج دائرة النظام وبعيدة عن الحواف (عشان ما تغطي الكواكب ولا النص ولا تنقص)
+    let x, y, tries = 0;
+    do {
+      x = half + Math.random() * Math.max(0, box.width - half * 2);
+      y = box.height * (0.06 + Math.random() * 0.86);
+      tries++;
+    } while (tries < 40 && (Math.hypot(box.left + x - (solar.left + solar.width / 2), box.top + y - (solar.top + solar.height / 2)) < solar.width * 0.5 + half / 2
+      || Math.abs(box.top + y - (hint.top + hint.height / 2)) < 34));
+    if (tries >= 40) { el.remove(); return; }
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    el.addEventListener('animationend', () => el.remove());
+  };
+  show();
+  skyTimer = setInterval(show, 3200);
+}
+
+// تنقّل بين الصفحات بحركة: View Transitions لو متوفرة، وإلا حركة CSS على المحتوى الجديد
+function navigate(update) {
+  const toHome = () => S.tab === 'home';
+  // العناصر تطلع بالتتابع بعد التنقّل فقط (مو مع كل تحديث للصفحة مثل الكتابة في البحث)
+  const run = () => {
+    update(); render();
+    const v = $('#view');
+    v.classList.add('view-anim');
+    clearTimeout(navigate.t);
+    navigate.t = setTimeout(() => v.classList.remove('view-anim', 'view-enter'), 900);
+  };
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) return run();
+  document.documentElement.dataset.nav = 'forward';
+  if (document.startViewTransition) {
+    const before = toHome();
+    document.startViewTransition(() => { run(); document.documentElement.dataset.nav = toHome() ? 'home' : before ? 'launch' : 'forward'; });
+    return;
+  }
+  run();
+  const v = $('#view');
+  v.classList.remove('view-enter'); void v.offsetWidth; v.classList.add('view-enter');
 }
 
 function render() {
+  if (S.tab !== 'home') clearInterval(skyTimer);
   const isHome = S.tab === 'home';
   $('#app').classList.toggle('home-mode', isHome);
   const header = $('#brand-header');
@@ -917,7 +984,15 @@ function undo() {
 /* ================= الأحداث ================= */
 document.addEventListener('click', async (e) => {
   const tabBtn = e.target.closest('[data-tab]');
-  if (tabBtn) { S.tab = tabBtn.dataset.tab; S.openDoc = null; render(); return; }
+  if (tabBtn) {
+    const tab = tabBtn.dataset.tab;
+    const go = () => navigate(() => { S.tab = tab; S.openDoc = null; });
+    if (tabBtn.classList.contains('planet') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tabBtn.classList.add('launch');
+      setTimeout(go, 280);
+    } else go();
+    return;
+  }
   const af = e.target.closest('[data-accounting-filter]');
   if (af) { S.accounting.filter = af.dataset.accountingFilter; viewAccounting(); return; }
   const f = e.target.closest('[data-filter]');
@@ -941,13 +1016,13 @@ document.addEventListener('click', async (e) => {
     case 'export':
       try { busy('جاري تجهيز الملف…'); await exportCount(S.items); } catch (err) { alert('تعذّر التصدير: ' + (err.message || err)); } finally { busy(); }
       break;
-    case 'open-doc': S.openDoc = el.closest('[data-id]').dataset.id; render(); break;
+    case 'open-doc': { const id = el.closest('[data-id]').dataset.id; navigate(() => { S.openDoc = id; }); break; }
     case 'del-doc': {
       const id = el.closest('[data-id]').dataset.id;
       if (confirm('حذف هذا من القائمة؟')) { S.docs = S.docs.filter((d) => d.id !== id); dbDel('img:' + id); save(true); render(); }
       break;
     }
-    case 'back-docs': S.openDoc = null; render(); break;
+    case 'back-docs': navigate(() => { S.openDoc = null; }); break;
     case 'find-order': beginScan('find'); break;
     case 'scan-doc': if (doc) beginScan('doc', doc); break;
     case 'show-img': if (doc) showImg(doc); break;
@@ -1029,8 +1104,8 @@ try {
     if (scan) { endScan(); return; }
     const ms = document.querySelectorAll('.modal');
     if (ms.length) { ms[ms.length - 1].remove(); return; }
-    if (S.openDoc) { S.openDoc = null; render(); return; }
-    if (S.tab !== 'home') { S.tab = 'home'; render(); return; }
+    if (S.openDoc) { navigate(() => { S.openDoc = null; }); return; }
+    if (S.tab !== 'home') { navigate(() => { S.tab = 'home'; }); return; }
     CapApp.exitApp();
   });
 } catch (e) {}
