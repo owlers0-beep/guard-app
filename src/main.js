@@ -344,31 +344,25 @@ async function importDoc(file, type) {
       render();
       toast(`تمت إضافة ${added} طلب` + (dups ? ` • ${dups} مكرر` : '') + (skipped ? ` • ${skipped} صفحة ما قدرت أقرأها` : ''));
     } else {
-      // كل صفحة مصوّرة فاتورة مستقلة، وصفحات النص تنضم لنفس الفاتورة لين يتغير رقمها
-      const docs = [];
-      let cur = null, unsure = 0;
+      // ملف PDF واحد = فاتورة وحدة بكل أصنافه، عشان المصاريف الجانبية تتوزع على كل منتجات الملف
+      let lines = [], totalQty = null, unsure = 0;
+      const titles = [];
       for (const p of pages) {
         const ocr = p.ocrText !== null && p.ocrText !== undefined;
         const r = ocr ? parseInvoiceOcr(p.ocrText) : parseInvoicePage(p.items);
-        if (ocr && !r.lines.length) continue;
-        if (!cur || ocr || (r.title && cur.title && r.title !== cur.title)) {
-          cur = { title: '', lines: [], totalQty: null, ocr };
-          docs.push(cur);
-        }
-        cur.lines = cur.lines.concat(r.lines);
-        if (!cur.title && r.title) cur.title = r.title;
-        if (r.totalQty !== null && r.totalQty !== undefined) cur.totalQty = r.totalQty;
-        if (ocr && !r.complete) unsure++;
+        lines = lines.concat(r.lines);
+        if (r.title && !titles.includes(r.title)) titles.push(r.title);
+        // كل عرض سعر يكتب مجموع كمياته مرة وحدة، فنجمعها
+        if (r.totalQty !== null && r.totalQty !== undefined) totalQty = (totalQty || 0) + r.totalQty;
+        if (ocr && r.lines.length && !r.complete) unsure++;
       }
-      const found = docs.filter((d) => d.lines.length);
       busy();
-      if (!found.length) { alert('ما قدرت أقرأ أصناف من هذي الفاتورة. ممكن شكلها مختلف — ارسلها لي وأضبط القراءة.'); return; }
-      const base = file.name.replace(/\.pdf$/i, '');
-      found.forEach((d, i) => S.docs.unshift({ id: uid(), type: 'invoice', number: d.title || (found.length > 1 ? `${base} (${i + 1})` : base), customer: '', lines: d.lines, totalQty: d.totalQty, created: Date.now() }));
+      if (!lines.length) { alert('ما قدرت أقرأ أصناف من هذي الفاتورة. ممكن شكلها مختلف — ارسلها لي وأضبط القراءة.'); return; }
+      const number = titles.length === 1 ? titles[0] : file.name.replace(/\.pdf$/i, '');
+      S.docs.unshift({ id: uid(), type: 'invoice', number, customer: '', lines, totalQty, created: Date.now() });
       save(true);
       render();
-      const n = found.reduce((a, d) => a + d.lines.length, 0);
-      toast(`تمت قراءة ${n} صنف` + (found.length > 1 ? ` من ${found.length} فواتير` : '') + (unsure ? ` • ⚠️ ${unsure} فاتورة مجموعها ما يطابق، راجع أصنافها` : ' — راجعها قبل ما تبدأ'));
+      toast(`تمت قراءة ${lines.length} صنف` + (unsure ? ` • ⚠️ ${unsure} صفحة مجموعها ما يطابق، راجع أصنافها` : ' — راجعها قبل ما تبدأ'));
     }
   } catch (e) {
     busy();
