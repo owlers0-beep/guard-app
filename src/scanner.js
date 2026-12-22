@@ -3,11 +3,44 @@ import { BarcodeScanner } from '@capacitor-mlkit/barcode-scanning';
 
 let handles = [];
 let active = false;
+let web = null; // كاميرا نسخة الموقع: { stream, video, timer }
 
 export const isNative = () => Capacitor.isNativePlatform();
+// shortcut: نسخة الموقع تمسح بالكاميرا عبر BarcodeDetector (كروم أندرويد وماك)، وغيرها يرجع لقارئ USB/الكتابة؛ لو احتجنا آيفون نضيف مكتبة قراءة باركود
+export const hasWebCamera = () => !isNative() && 'BarcodeDetector' in window && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+export const webCameraOn = () => !!web;
+
+async function startWebCamera(onCode) {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  } catch (e) {
+    alert('ما قدرت أشغّل الكاميرا (اسمح للموقع باستخدامها من إعدادات المتصفح). تقدر تكتب الكود أو تستخدم قارئ USB.');
+    return true;
+  }
+  const video = document.createElement('video');
+  video.className = 'web-cam';
+  video.muted = true;
+  video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.srcObject = stream;
+  document.body.appendChild(video);
+  try { await video.play(); } catch (e) {}
+  const detector = new window.BarcodeDetector();
+  web = { stream, video, timer: 0 };
+  const tick = async () => {
+    if (!web) return;
+    try {
+      if (video.readyState >= 2) for (const b of await detector.detect(video)) if (b.rawValue) onCode(String(b.rawValue));
+    } catch (e) {}
+    if (web) web.timer = setTimeout(tick, 150);
+  };
+  tick();
+  return true;
+}
 
 export async function startScanner(onCode) {
-  if (!isNative()) return true; // نسخة الموقع: الأكواد تجي من قارئ USB أو من الكتابة (الكاميرا لاحقاً)
+  if (!isNative()) return hasWebCamera() ? startWebCamera(onCode) : true; // بدون كاميرا: الأكواد تجي من قارئ USB أو من الكتابة
   const perm = await BarcodeScanner.requestPermissions();
   if (perm.camera !== 'granted' && perm.camera !== 'limited') {
     alert('لازم تسمح للتطبيق باستخدام الكاميرا من إعدادات الجوال.');
@@ -37,6 +70,12 @@ export async function startScanner(onCode) {
 }
 
 export async function stopScanner() {
+  if (web) {
+    clearTimeout(web.timer);
+    web.stream.getTracks().forEach((t) => t.stop());
+    web.video.remove();
+    web = null;
+  }
   document.documentElement.classList.remove('scanning');
   document.body.classList.remove('barcode-scanner-active');
   for (const h of handles) { try { await h.remove(); } catch (e) {} }

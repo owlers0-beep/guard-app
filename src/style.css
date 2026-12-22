@@ -96,6 +96,7 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
   .sheet { max-width: 560px; border-radius: 18px; }
 }
 .scan-ov.web { background: #0f172a; }
+.web-cam { position: fixed; inset: 0; z-index: 39; width: 100%; height: 100%; object-fit: cover; background: #000; }
 .scan-ov.web .scan-mid { display: none; }
 .scan-ov.web .scan-panel { flex: 1; max-height: none; border-radius: 0; background: transparent; }
 .kb { display: flex; gap: 8px; margin: 8px 0; }

@@ -6,7 +6,7 @@ import { esc, normSku, numKey, resolveScan, matchLine } from './util.js';
 import { parseSallaRows, parseOrderPage, parseInvoicePage } from './parsers.js';
 import { readPdf } from './pdfio.js';
 import { parseInvoiceOcr } from './ocr.js';
-import { startScanner, stopScanner, isNative } from './scanner.js';
+import { startScanner, stopScanner, isNative, hasWebCamera, webCameraOn } from './scanner.js';
 import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64, exportMonthlyReport, PAYMENT_GROUPS } from './io.js';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources } from './accounting.js';
@@ -16,7 +16,7 @@ const S = { items: [], docs: [], meta: {}, queue: [], accounting: { catalog: [],
 let itemMap = new Map();
 let numIndex = new Map();
 let scan = null;
-const SC = isNative() ? '📷' : '⌨';
+const SC = isNative() || hasWebCamera() ? '📷' : '⌨';
 const COOL = 900; // نفس الباركود ما يتعدّ مرة ثانية إلا بعد ما يغيب عن الكاميرا ~ ثانية
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -774,7 +774,7 @@ async function beginScan(mode, doc) {
   scan = { mode, doc, seen: new Map(), history: [], lock: false, ov: null, last: null, multDone: false };
   const ok = await startScanner(onRaw);
   if (!ok) { scan = null; return; }
-  scan.kb = !isNative();
+  scan.kb = !isNative() && !webCameraOn();
   const ov = document.createElement('div');
   ov.className = 'scan-ov barcode-scanner-modal' + (scan.kb ? ' web' : '');
   const title = mode === 'inv' ? 'مسح الجرد' : mode === 'find' ? 'امسح باركود الطلب' : (doc.type === 'order' ? 'طلب #' : 'فاتورة ') + (doc.number || '');
