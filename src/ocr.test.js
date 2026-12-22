@@ -17,6 +17,7 @@ test('reads noisy OCR quotation lines by checking qty × price = total', () => {
   assert.equal(r.title, 'S111256');
   assert.deepEqual(r.lines.map((l) => [l.code, l.need]), [['003740', 2], ['007217', 1], ['005968', 5], ['006870', 5], ['001736', 2], ['007368', 10]]);
   assert.equal(r.lines[1].name, 'Oil Drain Pan 16L, HDPE Black');
+  assert.deepEqual(r.lines.map((l) => l.price), [500, 44, 1400, 900, 1140, 1400]);
   assert.equal(r.complete, true);
 });
 

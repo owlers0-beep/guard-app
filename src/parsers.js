@@ -107,18 +107,19 @@ export function parseInvoicePage(items) {
     }
     if (/^\d{6}$/.test(words[0]) && words.length > 3) {
       // سطر صنف: الباركود، الاسم، الكمية، السعر...
-      let qtyIdx = -1;
+      let qtyIdx = -1, priceIdx = -1;
       for (let i = 1; i < words.length; i++) {
         if (!/^\d{1,5}(\.\d{1,2})?$/.test(words[i])) continue;
         let j = i + 1;
         while (j < words.length && /^units?$/i.test(words[j])) j++;
-        if (j < words.length && /^[\d,]+\.\d{2}$/.test(words[j])) { qtyIdx = i; break; }
+        if (j < words.length && /^[\d,]+\.\d{2}$/.test(words[j])) { qtyIdx = i; priceIdx = j; break; }
       }
       if (qtyIdx > 0) {
         lines.push({
           code: words[0],
           name: words.slice(1, qtyIdx).join(' '),
           need: parseFloat(words[qtyIdx]),
+          price: parseFloat(words[priceIdx].replace(/,/g, '')),
           got: 0,
         });
         lastY = r.y;

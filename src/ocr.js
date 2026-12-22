@@ -27,7 +27,7 @@ function parseLine(line) {
     for (const q of amounts(toks[i][0])) for (const p of amounts(toks[i + 1][0])) for (const t of totals) {
       if (q > 0 && q <= 100000 && near(q * p, t)) {
         const name = rest.slice(0, toks[i].index).replace(/[|\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
-        return { code: m[1], name, need: q, total: t };
+        return { code: m[1], name, need: q, price: p, total: t };
       }
     }
   }
@@ -48,7 +48,7 @@ export function parseInvoiceOcr(text) {
   const sum = Math.round(lines.reduce((a, l) => a + l.total, 0) * 100) / 100;
   return {
     title,
-    lines: lines.map(({ code, name, need }) => ({ code, name, need, got: 0 })),
+    lines: lines.map(({ code, name, need, price }) => ({ code, name, need, price, got: 0 })),
     // لو مجموع الأسطر يطابق "Untaxed Amount" فكل الأصناف انقرأت
     complete: untaxed !== null && near(sum, untaxed),
   };

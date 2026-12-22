@@ -8,6 +8,7 @@ import { readPdf } from './pdfio.js';
 import { parseInvoiceOcr } from './ocr.js';
 import { startScanner, stopScanner, isNative, hasWebCamera, webCameraOn } from './scanner.js';
 import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64, exportMonthlyReport, PAYMENT_GROUPS } from './io.js';
+import { landedCosts } from './landed.js';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources } from './accounting.js';
 
@@ -42,6 +43,8 @@ function save(now) {
   if (now) go();
   else saveT = setTimeout(go, 200);
 }
+// نتذكر إذا قسم حساب التكلفة مفتوح عشان ما يتسكّر مع كل تحديث للصفحة
+document.addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('cost')) S.costOpen = e.target.open; }, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden) save(true); });
 
 function toast(msg) {
@@ -391,6 +394,7 @@ function viewDoc() {
       ${d.type === 'order' ? '<button class="ghost" data-act="show-img">🖼 صفحة الطلب الأصلية</button>' : '<button class="ghost" data-act="add-line">＋ إضافة صنف</button>'}
       <button class="ghost" data-act="reset-doc">↺ تصفير</button>
     </div>
+    ${d.type === 'invoice' ? costSection(d) : ''}
     ${d.lines.map((l, i) => {
       const it = invItemByCode(l.code);
       const nm = d.type === 'order' ? (it ? it.name : l.name || '') : l.name;
@@ -401,6 +405,41 @@ function viewDoc() {
         <div class="qty"><button data-act="line-dec">−</button><span class="cnt ${l.got >= l.need ? 'ok' : ''}">${l.got}/${l.need}</span><button data-act="line-inc">+</button></div>
       </div>`;
     }).join('')}`;
+  if (d.type === 'invoice') renderCostTable(d);
+}
+
+/* ================= حساب تكلفة المنتجات (الفواتير) ================= */
+const COST_PRESETS = ['شحن', 'توصيل', 'جمارك', 'تخليص جمركي', 'ضريبة', 'أخرى'];
+const sar = (v) => new Intl.NumberFormat('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+const docCost = (d) => (d.cost ||= { rate: 1, extras: [] });
+
+function costSection(d) {
+  const c = docCost(d);
+  return `<details class="sec cost"${S.costOpen ? ' open' : ''}>
+    <summary>💰 حساب تكلفة المنتجات</summary>
+    <label class="cost-rate">سعر صرف عملة الفاتورة إلى الريال<input id="lc_rate" type="number" step="0.0001" min="0" inputmode="decimal" value="${c.rate}"></label>
+    <small class="hint">مثلاً الدرهم ≈ 1.02 ريال. لو الفاتورة بالريال خلّه 1.</small>
+    <h4>المصاريف الجانبية (بالريال)</h4>
+    ${c.extras.map((x, k) => `<div class="cost-x" data-x="${k}"><input class="lc-name" value="${esc(x.name)}" placeholder="البند"><input class="lc-amt" type="number" step="0.01" min="0" inputmode="decimal" value="${x.amount}" placeholder="0.00"><button class="ghost" data-act="lc-del" aria-label="حذف">✕</button></div>`).join('') || '<div class="hint">ما فيه مصاريف بعد. اختر بند تحت.</div>'}
+    <div class="chips">${COST_PRESETS.map((n) => `<button data-act="lc-add" data-name="${n}">＋ ${n}</button>`).join('')}</div>
+    <div id="lcTable"></div>
+  </details>`;
+}
+
+function renderCostTable(d) {
+  const el = $('#lcTable');
+  if (!el) return;
+  const c = docCost(d);
+  const r = landedCosts(d.lines, c.rate, c.extras);
+  const noPrice = d.lines.filter((l) => !(Number(l.price) > 0)).length;
+  el.innerHTML = `
+    ${noPrice ? `<div class="note">⚠️ ${noPrice} صنف بدون سعر. اضغط على الصنف تحت وأضف سعره عشان تنحسب تكلفته صح.</div>` : ''}
+    <div class="cost-sum"><span>البضاعة <b>${sar(r.goods)}</b></span><span>المصاريف <b>${sar(r.extrasTotal)}</b></span><span>الإجمالي <b>${sar(r.total)} ر.س</b></span></div>
+    <div class="cost-wrap"><table class="cost-table">
+      <thead><tr><th>الصنف</th><th>الكمية</th><th>سعر الفاتورة</th><th>تكلفة الوحدة (ر.س)</th></tr></thead>
+      <tbody>${r.rows.map((x) => `<tr><td>${esc(x.name || x.code)}<small>${esc(x.code)}</small></td><td>${x.need}</td><td>${Number(x.price) > 0 ? sar(x.price) : '—'}</td><td><b>${sar(x.unit)}</b></td></tr>`).join('')}</tbody>
+    </table></div>
+    <small class="hint">${r.byValue ? 'المصاريف موزعة حسب قيمة كل صنف.' : 'ما فيه أسعار، فالمصاريف موزعة حسب الكمية.'}</small>`;
 }
 
 function editLine(d, i) {
@@ -409,6 +448,7 @@ function editLine(d, i) {
     <label>الكود<input id="l_code" value="${esc(l.code)}"></label>
     <label>الاسم<input id="l_name" value="${esc(l.name)}"></label>
     <label>الكمية المطلوبة<input id="l_need" type="number" inputmode="numeric" value="${l.need}"></label>
+    ${d.type === 'invoice' ? `<label>سعر الوحدة (بعملة الفاتورة)<input id="l_price" type="number" step="0.01" inputmode="decimal" value="${l.price ?? ''}"></label>` : ''}
     <div class="btns"><button class="big green" id="l_ok">حفظ</button><button class="ghost" data-act="close-modal">إلغاء</button>${i !== null ? '<button class="red" id="l_del">حذف</button>' : ''}</div>`);
   $('#l_ok', m).onclick = () => {
     const code = normSku($('#l_code', m).value);
@@ -416,6 +456,7 @@ function editLine(d, i) {
     l.code = code;
     l.name = $('#l_name', m).value.trim();
     l.need = Math.max(0, parseFloat($('#l_need', m).value) || 0);
+    if ($('#l_price', m)) l.price = Math.max(0, parseFloat($('#l_price', m).value) || 0);
     if (i === null) d.lines.push(l);
     m.remove(); save(true); render();
   };
@@ -1043,6 +1084,8 @@ document.addEventListener('click', async (e) => {
     case 'edit-line': if (doc && li !== null) editLine(doc, li); break;
     case 'line-inc': if (doc && li !== null) { doc.lines[li].got++; save(); viewDoc(); } break;
     case 'line-dec': if (doc && li !== null && doc.lines[li].got > 0) { doc.lines[li].got--; save(); viewDoc(); } break;
+    case 'lc-add': if (doc) { docCost(doc).extras.push({ name: el.dataset.name === 'أخرى' ? '' : el.dataset.name, amount: '' }); S.costOpen = true; save(true); viewDoc(); const a = document.querySelectorAll('.cost-x .lc-amt'); if (a.length) a[a.length - 1].focus(); } break;
+    case 'lc-del': if (doc) { docCost(doc).extras.splice(+el.closest('.cost-x').dataset.x, 1); save(true); viewDoc(); } break;
     case 'reset-doc': if (doc && confirm('تصفير المسح لهذا الملف؟')) { doc.lines.forEach((l) => (l.got = 0)); save(true); viewDoc(); } break;
     case 'q-add': {
       const it = itemMap.get(rowSku);
@@ -1107,6 +1150,17 @@ document.addEventListener('click', async (e) => {
 });
 
 document.addEventListener('input', (e) => {
+  if (e.target.closest('.cost')) {
+    const d = docById(S.openDoc);
+    if (!d) return;
+    const c = docCost(d);
+    if (e.target.id === 'lc_rate') c.rate = parseFloat(e.target.value) || 0;
+    const row = e.target.closest('.cost-x');
+    if (row) c.extras[+row.dataset.x][e.target.classList.contains('lc-name') ? 'name' : 'amount'] = e.target.value;
+    save();
+    renderCostTable(d);
+    return;
+  }
   if (e.target.id === 'q') { S.q = e.target.value; renderList(); }
   else if (e.target.id === 'lq') { S.lq = e.target.value; renderLres(); }
   else if (e.target.id === 'accountingQ') { S.accounting.query = e.target.value; viewAccounting(); const q = $('#accountingQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
