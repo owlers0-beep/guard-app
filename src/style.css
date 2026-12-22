@@ -437,3 +437,22 @@ html[data-nav="home"]::view-transition-new(root) { animation-name: home-in; }
   .sky-fact { animation-duration: 9s; }
   #view *, .modal, .modal .sheet, #toast, .scan-ov { animation: none !important; }
 }
+
+/* حساب تكلفة المنتجات داخل الفاتورة */
+.cost summary { cursor: pointer; font-size: 17px; font-weight: 700; color: #1d4230; }
+.cost[open] summary { margin-bottom: 10px; }
+.cost h4 { margin: 14px 0 6px; font-size: 15px; }
+.cost-rate { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.cost-rate input, .cost-x input { padding: 10px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 16px; }
+.cost-x { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: 6px; margin-bottom: 6px; }
+.cost-x .ghost { padding: 0 12px; }
+.cost .chips { flex-wrap: wrap; margin: 6px 0 12px; }
+.cost-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+.cost-sum span { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-radius: 10px; background: #f1f8f4; color: var(--mut); font-size: 12px; }
+.cost-sum b { color: #183c2b; font-size: 15px; font-variant-numeric: tabular-nums; }
+.cost-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+.cost-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cost-table th, .cost-table td { padding: 8px 6px; border-bottom: 1px solid #eef3ef; text-align: start; vertical-align: top; font-variant-numeric: tabular-nums; }
+.cost-table th { background: #f7faf8; color: var(--mut); font-size: 12px; }
+.cost-table td small { display: block; color: var(--mut); font-size: 11px; }
+.cost-table td b { color: #1d6247; }
