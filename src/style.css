@@ -115,6 +115,27 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 
 
 
+/* الجوال: عناصر مساحة العمل كانت لها تنسيقات للشاشات الكبيرة بس، فكانت النصوص تلتصق ببعض */
+@media (max-width: 899px) {
+  .header-context, .header-session { display: none; }
+  .eyebrow { display: block; color: #779181; font-size: 12px; font-weight: 700; }
+  .eyebrow b { padding: 0 4px; color: #a9c2b2; }
+  .page-heading h1 { margin: 4px 0 2px; font-size: 26px; }
+  .page-heading p { margin: 0 0 10px; color: var(--mut); font-size: 14px; }
+  .inventory-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+  .metric-card { display: flex; min-width: 0; flex-direction: column; gap: 3px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+  .metric-card > span { color: var(--mut); font-size: 11px; font-weight: 600; }
+  .metric-card strong { color: #183c2b; font-size: 20px; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .metric-card strong small { color: #88a092; font-size: 13px; font-weight: 500; }
+  .metric-card > small { color: #91a399; font-size: 11px; }
+  .metric-accent strong { color: #26724f; }
+  .accounting-kpis .metric-card strong { font-size: 17px; }
+  .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 8px; }
+  .panel-heading h2 { margin: 0; font-size: 18px; }
+  .panel-heading span { color: var(--mut); font-size: 12px; }
+  .search-shortcut, .list-head, .inventory-row .expected-qty, .inventory-status { display: none; }
+}
+
 /* Desktop workspace: use the browser canvas instead of a phone-sized shell. */
 @media (min-width: 900px) {
   :root { --bg: #f2f7f4; --card: #fff; --line: #dce8e0; --ink: #18382b; --mut: #708579; }
