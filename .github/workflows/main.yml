@@ -21,7 +21,12 @@ jobs:
             echo "::error::Add the GUARD_KEYSTORE_BASE64 repository secret (Settings > Secrets and variables > Actions > Secrets > Repository secrets)"
             exit 1
           fi
-          echo "$KEYSTORE_B64" | base64 -d > "$GUARD_KEYSTORE_PATH"
+          # Copying the key often adds spaces or line breaks; base64 rejects them
+          if ! printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$GUARD_KEYSTORE_PATH" 2>/dev/null \
+             || ! keytool -list -keystore "$GUARD_KEYSTORE_PATH" -storepass "$GUARD_KEYSTORE_PASSWORD" > /dev/null 2>&1; then
+            echo "::error::GUARD_KEYSTORE_BASE64 is not the full signing key. Delete it and add it again with the whole text of guard-keystore-base64.txt (it starts with MIIKMgIBAzCC)."
+            exit 1
+          fi
 
       - uses: actions/checkout@v4
 
