@@ -10,14 +10,15 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GUARD_KEYSTORE_PATH: /tmp/guard.keystore
-      GUARD_KEYSTORE_PASSWORD: ${{ secrets.GUARD_KEYSTORE_PASSWORD }}
+      # The key's password was already public in this repo's history, so it needs no secret; a secret still overrides it.
+      GUARD_KEYSTORE_PASSWORD: ${{ secrets.GUARD_KEYSTORE_PASSWORD || 'guard123' }}
     steps:
       - name: Signing key (from repository secrets)
         env:
           KEYSTORE_B64: ${{ secrets.GUARD_KEYSTORE_BASE64 }}
         run: |
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$GUARD_KEYSTORE_PASSWORD" ]; then
-            echo "::error::Add the GUARD_KEYSTORE_BASE64 and GUARD_KEYSTORE_PASSWORD secrets (see README)"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Add the GUARD_KEYSTORE_BASE64 repository secret (Settings > Secrets and variables > Actions > Secrets > Repository secrets)"
             exit 1
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$GUARD_KEYSTORE_PATH"

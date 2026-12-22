@@ -7,7 +7,7 @@
 1. أنشئ مستودع جديد على GitHub وارفع **كل محتويات هذا المجلد** (بما فيها مجلد `.github`).
    ثم من **Settings → Secrets and variables → Actions** أضف سرّين:
    - `GUARD_KEYSTORE_BASE64`: ملف `guard.keystore` محوّل إلى base64 (`base64 -w0 guard.keystore`).
-   - `GUARD_KEYSTORE_PASSWORD`: كلمة سر المفتاح.
+   - `GUARD_KEYSTORE_PASSWORD` (اختياري): كلمة سر المفتاح. لو ما أضفته يستخدم البناء `guard123`.
 2. افتح تبويب **Actions** وانتظر يخلص "Build APK" (أو شغّله يدوياً بزر Run workflow).
 3. من صفحة التشغيل نزّل **guard-apk** من الأسفل (Artifacts)، وفكّ الضغط، وثبّت ملف `.apk` على الجوال.
 
