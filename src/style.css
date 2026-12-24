@@ -1,9 +1,9 @@
-/* خط MS Ajel لكل التطبيق (من arfonts.net، ترخيصه غير معروف) */
-@font-face { font-family: "Ajel"; src: url("./fonts/ms-ajel.ttf") format("truetype"); font-display: swap; }
+/* خط Motken K Elham لكل التطبيق (من arfonts.net، ترخيصه غير معروف). للعربي بس: أرقامه وحروفه الإنجليزية بخط مزخرف، فتجي من خط النظام أوضح */
+@font-face { font-family: "Elham"; src: url("./fonts/motken-k-elham.ttf") format("truetype"); font-display: swap; unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF; }
 :root { color-scheme: dark; accent-color: #1fb45a; --g:#1fb45a; --r:#d9366f; --a:#d97706; --ink:#e6fff0; --mut:#8fb8a2; --bg:#07130d; --card:#0f2219; --card2:#142c20; --line:rgba(95, 230, 150, .16); }
 input, select, textarea { color: var(--ink); }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: "Ajel", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif; font-size: 16px; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-synthesis: none; } /* بدون تعريض مصطنع للعربي عشان يبقى واضح */
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: "Elham", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif; font-size: 16px; }
 html.scanning, html.scanning body { background: transparent !important; }
 body.barcode-scanner-active { visibility: hidden; }
 .barcode-scanner-modal { visibility: visible; }
@@ -112,7 +112,7 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 #brand-header { display: flex; justify-content: center; align-items: center; min-height: 58px; padding: 4px 12px; background: linear-gradient(180deg, var(--card2), var(--card2)); border-bottom: 1px solid var(--line); }
 .brand-home { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font-family: inherit; cursor: pointer; }
 .brand-home-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #153b2e; color: var(--pearl); font: 700 19px/1 system-ui, sans-serif; } /* الخط ما فيه شكل "ج" المنفردة */
-.brand-home-name { font: 700 20px/1 "Ajel", system-ui, sans-serif; color: var(--mut); }
+.brand-home-name { font: 700 20px/1 "Elham", system-ui, sans-serif; color: var(--mut); }
 .brand-home-dot { color: var(--mut); font-size: 12px; }
 
 
@@ -363,7 +363,7 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 /* توهج النواة: طبقة منفصلة تتحرك بالحجم والشفافية بدل تحريك الظل (أخف على الجوال) */
 .sun::after { content: ""; position: absolute; inset: -60%; z-index: -2; border-radius: 50%; background: radial-gradient(closest-side, transparent 44%, rgba(0, 229, 255, .16) 50%, rgba(0, 229, 255, .05) 72%, transparent); animation: sun-pulse 6s ease-in-out infinite; }
 .sun::before { content: ""; position: absolute; inset: -12%; z-index: -1; border-radius: 50%; background: conic-gradient(from 0deg, transparent, rgba(0, 240, 255, .5) 8%, transparent 20%, transparent 50%, rgba(255, 70, 70, .35) 58%, transparent 70%); -webkit-mask: radial-gradient(closest-side, transparent 88%, #000 90%, #000 97%, transparent); mask: radial-gradient(closest-side, transparent 88%, #000 90%, #000 97%, transparent); animation: spin 12s linear infinite; }
-.sun-name { font: 700 clamp(34px, 9vw, 78px)/1 "Ajel", system-ui, sans-serif; color: #e6fdff; text-shadow: 0 0 18px rgba(0, 229, 255, .7); }
+.sun-name { font: 700 clamp(34px, 9vw, 78px)/1 "Elham", system-ui, sans-serif; color: #e6fdff; text-shadow: 0 0 18px rgba(0, 229, 255, .7); }
 .sun-tag { margin-top: 2px; color: rgba(140, 240, 255, .8); font-size: clamp(10px, 2.4vw, 13px); font-weight: 700; letter-spacing: .08em; }
 @keyframes sun-pulse { 50% { transform: scale(1.1); opacity: .75; } }
 @keyframes spin { to { transform: rotate(360deg); } }
