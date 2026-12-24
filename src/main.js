@@ -49,6 +49,10 @@ function save(now) {
   else saveT = setTimeout(persist, 200);
   if (cloud.sync) { cloud.sync.changed(); if (cloud.status === 'synced') setCloudStatus('syncing'); }
 }
+function loadState(st) {
+  S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.debts = st.debts || []; S.expenses = st.expenses || [];
+  S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
+}
 const stateData = () => ({ items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts, expenses: S.expenses });
 // الحالة ونسخة المزامنة ينحفظون مع بعض: لو انحفظت وحدة بس، المزامنة تحسب القديم تعديلاً جديداً
 function persist() {
@@ -80,7 +84,21 @@ async function cloudUser(user) {
   if (!user) { setCloudStatus('off'); if (S.tab === 'settings') remoteRender(); return; }
   // لو ما قدرنا نقرأ بيانات الجهاز ما نزامن أبداً، عشان ما ينحسب الفراغ حذفاً
   if (!cloud.loaded) { setCloudStatus('error', new Error('تعذّرت قراءة بيانات الجهاز، أعد فتح التطبيق')); return; }
-  if (!cloud.base || cloud.base.uid !== user.uid) {
+  if (cloud.base && cloud.base.uid !== user.uid) {
+    // حساب ثاني على نفس الجهاز: بيانات كل حساب لحالها، والأول ترجع له بياناته لما يدخل
+    try {
+      const mine = await dbGet('account:' + user.uid);
+      await dbSet('account:' + cloud.base.uid, { state: stateData(), base: cloud.base });
+      if (cloud.user !== user) return;
+      loadState(mine ? mine.state : {});
+      cloud.base = mine ? mine.base : { uid: user.uid, buckets: new Map() };
+      S.openDoc = null; S.openDebt = null;
+      buildIndex();
+      await persist();
+    } catch (e) { setCloudStatus('error', e); return; }
+    if (cloud.user !== user) return;
+    remoteRender();
+  } else if (!cloud.base) {
     // أول ربط: نحتفظ بنسخة من بيانات الجهاز قبل ما تندمج مع السحابة
     try {
       await dbSetMany([['pre-sync', JSON.stringify({ app: 'guard', v: 1, date: new Date().toISOString(), state: stateData(), images: {} })], ['cloud-on', true]]);
@@ -131,19 +149,21 @@ function cloudSection() {
       <h3>المزامنة السحابية</h3>
       <div class="hint">سجّل دخولك عشان تتزامن بياناتك بين أجهزتك. التطبيق يشتغل عادي بدونها وبدون إنترنت.</div>
       <button class="big green" data-act="cloud-login">تسجيل الدخول</button>
+      <button class="big" data-act="cloud-signup">إنشاء حساب جديد</button>
     </div>`;
 }
 
 const cloudWarn = () => (cloud.user ? '\n⚠️ المزامنة شغّالة: التغيير بينطبق على السحابة وكل أجهزتك.' : '');
 
-function cloudLogin() {
-  const m = modal(`<h3>تسجيل الدخول</h3>
+function cloudLogin(signup) {
+  const m = modal(`<h3>${signup ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}</h3>
     <form id="c_form">
       <label>الإيميل<input id="c_email" type="email" dir="ltr" autocomplete="username" required></label>
-      <label>كلمة المرور<input id="c_pass" type="password" dir="ltr" autocomplete="current-password" required></label>
+      <label>كلمة المرور${signup ? ' (8 أحرف أو أكثر)' : ''}<input id="c_pass" type="password" dir="ltr" autocomplete="${signup ? 'new-password' : 'current-password'}" ${signup ? 'minlength="8"' : ''} required></label>
+      ${signup ? '<label>تأكيد كلمة المرور<input id="c_pass2" type="password" dir="ltr" autocomplete="new-password" required></label>' : ''}
       <div class="note" id="c_err" role="alert" hidden></div>
-      <div class="btns"><button class="big green" id="c_ok" type="submit">دخول</button><button class="ghost" type="button" data-act="close-modal">إلغاء</button></div>
-      <div class="btns"><button class="ghost" type="button" id="c_reset">نسيت كلمة المرور</button></div>
+      <div class="btns"><button class="big green" id="c_ok" type="submit">${signup ? 'إنشاء الحساب' : 'دخول'}</button><button class="ghost" type="button" data-act="close-modal">إلغاء</button></div>
+      <div class="btns"><button class="ghost" type="button" id="c_swap">${signup ? 'عندي حساب' : 'إنشاء حساب جديد'}</button>${signup ? '' : '<button class="ghost" type="button" id="c_reset">نسيت كلمة المرور</button>'}</div>
     </form>`);
   const say = (t) => { const e = $('#c_err', m); e.textContent = t; e.hidden = !t; };
   const attempt = async (fn) => {
@@ -153,9 +173,12 @@ function cloudLogin() {
   };
   $('#c_form', m).onsubmit = (ev) => {
     ev.preventDefault();
-    attempt(async (api) => { await api.login($('#c_email', m).value.trim(), $('#c_pass', m).value); m.remove(); toast('تم تسجيل الدخول'); });
+    const email = $('#c_email', m).value.trim(), pass = $('#c_pass', m).value;
+    if (signup && pass !== $('#c_pass2', m).value) return say('كلمتا المرور غير متطابقتين');
+    attempt(async (api) => { await (signup ? api.signup : api.login)(email, pass); m.remove(); toast(signup ? 'تم إنشاء حسابك وتسجيل دخولك' : 'تم تسجيل الدخول'); });
   };
-  $('#c_reset', m).onclick = () => {
+  $('#c_swap', m).onclick = () => { m.remove(); cloudLogin(!signup); };
+  if (!signup) $('#c_reset', m).onclick = () => {
     const email = $('#c_email', m).value.trim();
     if (!email) return say('اكتب إيميلك أول');
     attempt(async (api) => { await api.resetPassword(email); say('إذا الإيميل مسجّل، بيوصلك رابط تغيير كلمة المرور'); });
@@ -1182,13 +1205,7 @@ async function importBackup(file) {
   if (!confirm(`استيراد النسخة يستبدل كل البيانات الحالية.\nالنسخة فيها ${(st.items || []).length} صنف و${(st.docs || []).length} طلب/فاتورة.${cloudWarn()} تكمّل؟`)) return;
   try {
     busy('جاري الاستيراد…');
-    S.items = st.items || [];
-    S.docs = st.docs || [];
-    S.meta = st.meta || {};
-    S.queue = st.queue || [];
-    S.debts = st.debts || [];
-    S.expenses = st.expenses || [];
-    S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
+    loadState(st);
     for (const [id, img] of Object.entries(data.images || {})) await dbSet('img:' + id, img);
     buildIndex();
     save(true);
@@ -1593,7 +1610,8 @@ document.addEventListener('click', async (e) => {
       setTimeout(() => { document.body.classList.remove('printing-accounting'); S.accounting.printing = false; render(); }, 3000);
       break;
     case 'backup-export': exportBackup(); break;
-    case 'cloud-login': cloudLogin(); break;
+    case 'cloud-login': cloudLogin(false); break;
+    case 'cloud-signup': cloudLogin(true); break;
     case 'cloud-logout':
       if (confirm('تسجيل الخروج؟ بياناتك تبقى على هذا الجهاز وتوقف المزامنة.')) { try { await cloud.api.logout(); } catch (err) { alert('تعذّر تسجيل الخروج: ' + cloud.api.errorText(err)); } }
       break;
@@ -1645,8 +1663,7 @@ try {
     if (st && base) cloud.base = base;
     cloudOn = await dbGet('cloud-on');
     if (st) {
-      S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.debts = st.debts || []; S.expenses = st.expenses || [];
-      S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
+      loadState(st);
       const catalog = S.accounting.catalog || [];
       const oldOrders = S.accounting.orders || [];
       const migratedOrders = S.accounting.roaaPaymentCleared ? oldOrders : oldOrders.map((order) => order.source === 'رواء CSV' && order.paymentMethod
