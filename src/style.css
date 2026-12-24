@@ -479,3 +479,23 @@ html[data-nav="home"]::view-transition-new(root) { animation-name: home-in; }
 .debt-print .dp-paid { color: #15803d; }
 .debt-print .dp-sign { display: flex; justify-content: space-between; margin-top: 80px; }
 .debt-print .dp-sign span { width: 40%; padding-top: 8px; border-top: 1px solid #999; text-align: center; color: #555; }
+
+/* المصروفات */
+.exp-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; }
+.exp-head span { color: #1d6247; font-weight: 700; font-variant-numeric: tabular-nums; }
+.exp-cats { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.exp-cats span { padding: 4px 10px; border-radius: 999px; background: #f1f8f4; color: var(--mut); font-size: 12px; }
+.exp-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid #eef3ef; }
+.exp-row .info { flex: 1; min-width: 0; }
+.exp-row .info small { display: block; color: var(--mut); }
+.exp-amt { font-weight: 700; font-variant-numeric: tabular-nums; }
+.exp-row .ghost { padding: 6px 10px; }
+.exp-types { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.exp-types button { padding: 10px 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; font-weight: 600; }
+.exp-types button.on { border-color: #1d6247; background: #1d6247; color: #fff; }
+.modal .check { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.modal .check input { width: 22px; height: 22px; }
+.modal [hidden] { display: none !important; }
+.x-hit { display: block; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: #fff; font: inherit; text-align: start; }
+.x-hit small, .x-pcard small { display: block; color: var(--mut); }
+.x-img span { color: var(--mut); font-weight: 400; }

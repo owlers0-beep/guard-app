@@ -11,12 +11,13 @@ import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64, expor
 import { landedCosts } from './landed.js';
 import { startPlexus } from './plexus.js';
 import { debtTotal, debtStatus, DEBT_LABEL } from './debts.js';
+import { EXP_CATS, needsImage, groupByMonth } from './expenses.js';
 import logoUrl from './logo.png';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources } from './accounting.js';
 
 /* ================= الحالة ================= */
-const S = { items: [], docs: [], meta: {}, queue: [], debts: [], openDebt: null, accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
+const S = { items: [], docs: [], meta: {}, queue: [], debts: [], openDebt: null, expenses: [], accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
 let itemMap = new Map();
 let numIndex = new Map();
 let scan = null;
@@ -42,7 +43,7 @@ function buildIndex() {
 let saveT;
 function save(now) {
   clearTimeout(saveT);
-  const go = () => dbSet('state', { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts });
+  const go = () => dbSet('state', { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts, expenses: S.expenses });
   if (now) go();
   else saveT = setTimeout(go, 200);
 }
@@ -79,7 +80,7 @@ function invItemByCode(code) {
 }
 
 /* ================= الواجهة العامة ================= */
-const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['accounting', '📊', 'المحاسبة'], ['debts', '💳', 'الديون'], ['settings', '⚙️', 'الإعدادات']];
+const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['accounting', '📊', 'المحاسبة'], ['debts', '💳', 'الديون'], ['expenses', '💸', 'المصروفات'], ['settings', '⚙️', 'الإعدادات']];
 
 // الشاشة الرئيسية: جارد شمس، وكل قسم في TABS كوكب يدور حولها.
 // قسم جديد في TABS = كوكب جديد تلقائياً (الزوايا تتوزع بالتساوي فما يتصادمون).
@@ -207,6 +208,7 @@ function render() {
   else if (S.tab === 'labels') viewLabels();
   else if (S.tab === 'accounting') viewAccounting();
   else if (S.tab === 'debts') viewDebts();
+  else if (S.tab === 'expenses') viewExpenses();
   else viewSettings();
 }
 
@@ -544,6 +546,131 @@ async function debtPdf(d) {
   }
 }
 
+/* ================= المصروفات ================= */
+const monthName = (k) => new Date(k + '-01T12:00:00').toLocaleDateString('ar-SA-u-ca-gregory', { month: 'long', year: 'numeric' });
+
+function viewExpenses() {
+  const months = groupByMonth(S.expenses);
+  $('#view').innerHTML = `
+    <h1>المصروفات</h1>
+    <div class="hint">سجّل المصروفات، وتنقسم تلقائياً على الأشهر.</div>
+    <button class="big green" data-act="exp-new">＋ مصروف جديد</button>
+    ${months.map((g) => `<section class="sec exp-month">
+      <div class="exp-head"><b>${esc(monthName(g.month))}</b><span>${sar(g.total)} ر.س</span></div>
+      <div class="exp-cats">${Object.keys(EXP_CATS).filter((c) => g.byCat[c]).map((c) => `<span>${EXP_CATS[c]}: <b>${sar(g.byCat[c])}</b></span>`).join('')}</div>
+      ${g.items.map((e) => `<div class="exp-row" data-id="${e.id}">
+        <div class="info"><b>${esc(e.cat === 'used' ? `${e.name} × ${e.qty}` : e.note || EXP_CATS[e.cat])}</b><small>${EXP_CATS[e.cat]}${e.invoiced ? ' • مفوترة' : ''} • <bdi dir="ltr">${esc(e.date)}</bdi>${e.sku ? ' • ' + esc(e.sku) : ''}</small></div>
+        <span class="exp-amt">${sar(Number(e.amount) || 0)}</span>
+        ${e.hasImg ? '<button class="ghost" data-act="exp-img" aria-label="صورة الفاتورة">📷</button>' : ''}
+        <button class="x" data-act="exp-del" aria-label="حذف">✕</button>
+      </div>`).join('')}
+    </section>`).join('') || '<div class="hint">ما فيه مصروفات بعد.</div>'}`;
+}
+
+// الصور تنصغّر قبل الحفظ عشان ما تثقل الجهاز
+async function shrinkImage(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+
+// المنتجات المحفوظة: الكتالوج (فيه التكلفة) + أصناف الجرد (فيها المخزون)
+function savedProducts() {
+  const out = new Map();
+  for (const p of S.accounting.catalog || []) out.set(normSku(p.sku), { sku: p.sku, name: p.name, cost: p.cost });
+  for (const i of S.items) { const k = normSku(i.sku); if (!out.has(k)) out.set(k, { sku: i.sku, name: i.name, cost: null }); }
+  return [...out.values()];
+}
+
+function newExpense() {
+  const e = { cat: 'purchases', date: new Date().toLocaleDateString('en-CA'), invoiced: false, qty: 1 };
+  let img = null, prod = null;
+  const m = modal(`<h3>مصروف جديد</h3>
+    <div class="exp-types">${Object.entries(EXP_CATS).map(([k, t]) => `<button data-cat="${k}" class="${k === e.cat ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <label>التاريخ<input id="x_date" type="date" value="${e.date}"></label>
+    <div class="x-money">
+      <label class="check x-inv"><input id="x_inv" type="checkbox"> مشتريات مفوترة</label>
+      <label>المبلغ (ر.س)<input id="x_amt" type="number" min="0" step="0.01" inputmode="decimal"></label>
+      <label>الوصف<input id="x_note" placeholder="مثلاً: كراتين تغليف"></label>
+    </div>
+    <div class="x-prod" hidden>
+      <label>ابحث عن المنتج بالاسم أو الرقم المخزوني<input id="x_q" autocomplete="off"></label>
+      <div id="x_res"></div>
+      <div id="x_card"></div>
+    </div>
+    <label class="x-img">صورة الفاتورة <span id="x_req"></span><input id="x_file" type="file" accept="image/*"></label>
+    <img id="x_prev" class="prev" hidden alt="">
+    <div class="btns"><button class="big green" id="x_ok">حفظ</button><button class="ghost" data-act="close-modal">إلغاء</button></div>`);
+  const sync = () => {
+    m.querySelectorAll('[data-cat]').forEach((b) => b.classList.toggle('on', b.dataset.cat === e.cat));
+    $('.x-money', m).hidden = e.cat === 'used';
+    $('.x-prod', m).hidden = e.cat !== 'used';
+    $('.x-inv', m).hidden = e.cat !== 'purchases';
+    e.invoiced = e.cat === 'purchases' && $('#x_inv', m).checked;
+    $('#x_req', m).textContent = needsImage(e) ? '(إجبارية)' : '(اختيارية)';
+  };
+  const card = () => {
+    const it = prod && invItemByCode(prod.sku);
+    $('#x_card', m).innerHTML = prod ? `<div class="sec x-pcard">
+      <b>${esc(prod.name)}</b><small>${esc(prod.sku)} • في المخزون: ${it ? it.expected : 'غير موجود في الجرد'}</small>
+      <label>الكمية<input id="x_qty" type="number" min="1" inputmode="numeric" value="${e.qty}"></label>
+      <label>سعر التكلفة للوحدة (ر.س)<input id="x_cost" type="number" min="0" step="0.01" inputmode="decimal" value="${prod.cost ?? ''}"></label>
+      <div>الإجمالي بسعر التكلفة: <b id="x_tot">${sar((Number(prod.cost) || 0) * e.qty)}</b> ر.س</div></div>` : '';
+  };
+  m.addEventListener('click', (ev) => {
+    const c = ev.target.closest('[data-cat]');
+    if (c) { e.cat = c.dataset.cat; sync(); return; }
+    const r = ev.target.closest('[data-pi]');
+    if (r) { prod = savedProducts().find((p) => p.sku === r.dataset.pi); $('#x_res', m).innerHTML = ''; $('#x_q', m).value = prod.name; card(); }
+  });
+  m.addEventListener('input', (ev) => {
+    const t = ev.target;
+    if (t.id === 'x_inv') sync();
+    else if (t.id === 'x_q') {
+      const q = t.value.trim().toLowerCase();
+      const hits = q ? savedProducts().filter((p) => p.name.toLowerCase().includes(q) || normSku(p.sku).toLowerCase().includes(q)).slice(0, 8) : [];
+      $('#x_res', m).innerHTML = hits.map((p) => `<button class="x-hit" data-pi="${esc(p.sku)}"><b>${esc(p.name)}</b><small>${esc(p.sku)}</small></button>`).join('') || (q ? '<div class="hint">ما لقيت منتج بهذا الاسم أو الرقم.</div>' : '');
+    } else if (t.id === 'x_qty' || t.id === 'x_cost') {
+      e.qty = Math.max(1, parseInt($('#x_qty', m).value, 10) || 1);
+      prod.cost = parseFloat($('#x_cost', m).value);
+      $('#x_tot', m).textContent = sar((Number(prod.cost) || 0) * e.qty);
+    }
+  });
+  $('#x_file', m).onchange = async (ev) => {
+    const f = ev.target.files[0];
+    if (!f) return;
+    try { img = await shrinkImage(f); const p = $('#x_prev', m); p.src = img; p.hidden = false; } catch (err) { alert('ما قدرت أقرأ الصورة.'); }
+  };
+  $('#x_ok', m).onclick = async () => {
+    e.date = $('#x_date', m).value;
+    if (!e.date) return toast('اختر التاريخ');
+    if (e.cat === 'used') {
+      if (!prod) return toast('اختر المنتج');
+      if (!(Number(prod.cost) > 0)) return toast('اكتب سعر التكلفة');
+      Object.assign(e, { sku: prod.sku, name: prod.name, unitCost: Number(prod.cost), amount: Number(prod.cost) * e.qty, note: '' });
+    } else {
+      e.amount = parseFloat($('#x_amt', m).value);
+      if (!(e.amount > 0)) return toast('اكتب المبلغ');
+      e.note = $('#x_note', m).value.trim();
+      delete e.qty;
+    }
+    if (needsImage(e) && !img) return toast('صورة الفاتورة إجبارية لهذا النوع');
+    e.id = uid(); e.created = Date.now(); e.hasImg = !!img;
+    if (img) await dbSet('img:' + e.id, img);
+    if (e.cat === 'used') {
+      const it = invItemByCode(e.sku);
+      if (it) { it.expected -= e.qty; e.stockSku = it.sku; } // ينقص من المخزون مباشرة
+      else toast('المنتج مو موجود في الجرد، فما نقص المخزون');
+    }
+    S.expenses.push(e);
+    m.remove(); save(true); render();
+  };
+  sync();
+}
+
 function editLine(d, i) {
   const l = i === null ? { code: '', name: '', need: 1, got: 0 } : d.lines[i];
   const m = modal(`<h3>${i === null ? 'إضافة صنف' : 'تعديل البند'}</h3>
@@ -850,7 +977,8 @@ async function exportBackup() {
     for (const d of S.docs) {
       if (d.type === 'order') { const im = await dbGet('img:' + d.id); if (im) images[d.id] = im; }
     }
-    const data = { app: 'guard', v: 1, date: new Date().toISOString(), state: { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting }, images };
+    for (const e of S.expenses) if (e.hasImg) { const im = await dbGet('img:' + e.id); if (im) images[e.id] = im; }
+    const data = { app: 'guard', v: 1, date: new Date().toISOString(), state: { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts, expenses: S.expenses }, images };
     await saveAndShare(`guard-backup-${new Date().toISOString().slice(0, 10)}.json`, strToB64(JSON.stringify(data)), 'نسخة جارد الاحتياطية');
   } catch (e) {
     alert('تعذّر تصدير النسخة: ' + (e && e.message ? e.message : e));
@@ -869,6 +997,8 @@ async function importBackup(file) {
     S.docs = st.docs || [];
     S.meta = st.meta || {};
     S.queue = st.queue || [];
+    S.debts = st.debts || [];
+    S.expenses = st.expenses || [];
     S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
     for (const [id, img] of Object.entries(data.images || {})) await dbSet('img:' + id, img);
     buildIndex();
@@ -1199,6 +1329,20 @@ document.addEventListener('click', async (e) => {
     case 'debt-line-add': { const d = debtById(S.openDebt); d.lines.push({ sku: '', name: '', qty: 1, price: '' }); save(true); viewDebts(); const f = document.querySelectorAll('.debt-line [data-lf="sku"]'); f[f.length - 1].focus(); break; }
     case 'debt-line-del': { const d = debtById(S.openDebt); d.lines.splice(+el.closest('.debt-line').dataset.l, 1); save(true); viewDebts(); break; }
     case 'debt-pdf': debtPdf(debtById(S.openDebt)); break;
+    case 'exp-new': newExpense(); break;
+    case 'exp-img': {
+      const im = await dbGet('img:' + el.closest('[data-id]').dataset.id);
+      modal(`<h3>صورة الفاتورة</h3>${im ? `<img class="prev" style="max-width:100%" src="${im}" alt="">` : '<div class="hint">الصورة غير متوفرة.</div>'}<div class="btns"><button class="ghost" data-act="close-modal">إغلاق</button></div>`);
+      break;
+    }
+    case 'exp-del': {
+      const id = el.closest('[data-id]').dataset.id, e = S.expenses.find((x) => x.id === id);
+      if (!e || !confirm('حذف هذا المصروف؟' + (e.stockSku ? ' الكمية بترجع للمخزون.' : ''))) break;
+      const it = e.stockSku && itemMap.get(e.stockSku);
+      if (it) it.expected += e.qty; // نرجع اللي نقصناه
+      S.expenses = S.expenses.filter((x) => x !== e); dbDel('img:' + id); save(true); viewExpenses();
+      break;
+    }
     case 'reset-doc': if (doc && confirm('تصفير المسح لهذا الملف؟')) { doc.lines.forEach((l) => (l.got = 0)); save(true); viewDoc(); } break;
     case 'q-add': {
       const it = itemMap.get(rowSku);
@@ -1297,7 +1441,7 @@ try {
   try {
     const st = await dbGet('state');
     if (st) {
-      S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.debts = st.debts || [];
+      S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.debts = st.debts || []; S.expenses = st.expenses || [];
       S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
       const catalog = S.accounting.catalog || [];
       const oldOrders = S.accounting.orders || [];
