@@ -1,6 +1,7 @@
 import './style.css';
 import { App as CapApp } from '@capacitor/app';
-import { dbGet, dbSet, dbDel } from './db.js';
+import { dbGet, dbSet, dbSetMany, dbDel } from './db.js';
+import { createSync } from './sync.js';
 import { sounds, unlockAudio } from './sound.js';
 import { esc, normSku, numKey, resolveScan, matchLine } from './util.js';
 import { parseSallaRows, parseOrderPage, parseInvoicePage } from './parsers.js';
@@ -44,13 +45,125 @@ function buildIndex() {
 let saveT;
 function save(now) {
   clearTimeout(saveT);
-  const go = () => dbSet('state', { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts, expenses: S.expenses });
-  if (now) go();
-  else saveT = setTimeout(go, 200);
+  if (now) persist();
+  else saveT = setTimeout(persist, 200);
+  if (cloud.sync) { cloud.sync.changed(); if (cloud.status === 'synced') setCloudStatus('syncing'); }
+}
+const stateData = () => ({ items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts, expenses: S.expenses });
+// الحالة ونسخة المزامنة ينحفظون مع بعض: لو انحفظت وحدة بس، المزامنة تحسب القديم تعديلاً جديداً
+function persist() {
+  clearTimeout(saveT);
+  return dbSetMany(cloud.base ? [['state', stateData()], ['sync-base', cloud.base]] : [['state', stateData()]]);
+}
+
+/* ================= المزامنة السحابية ================= */
+const cloud = { api: null, user: null, sync: null, base: null, status: 'off', error: '', loaded: false };
+const CLOUD_LABEL = { off: 'محفوظ على هذا الجهاز', syncing: 'جاري المزامنة…', synced: 'متزامن مع السحابة', offline: 'بدون اتصال، والبيانات محفوظة على الجهاز', error: 'المزامنة متوقفة' };
+
+function setCloudStatus(status, err) {
+  cloud.status = status;
+  cloud.error = err && cloud.api ? cloud.api.errorText(err) : '';
+  document.querySelectorAll('.cloud-status').forEach((el) => { el.textContent = CLOUD_LABEL[status] + (cloud.error && !el.closest('header') ? ' • ' + cloud.error : ''); });
+}
+
+async function loadCloud() {
+  if (!cloud.api) {
+    cloud.api = await import('./cloud.js');
+    cloud.api.onUser(cloudUser);
+  }
+  return cloud.api;
+}
+
+async function cloudUser(user) {
+  if (cloud.sync) { cloud.sync.stop(); cloud.sync = null; }
+  cloud.user = user;
+  if (!user) { setCloudStatus('off'); if (S.tab === 'settings') remoteRender(); return; }
+  // لو ما قدرنا نقرأ بيانات الجهاز ما نزامن أبداً، عشان ما ينحسب الفراغ حذفاً
+  if (!cloud.loaded) { setCloudStatus('error', new Error('تعذّرت قراءة بيانات الجهاز، أعد فتح التطبيق')); return; }
+  if (!cloud.base || cloud.base.uid !== user.uid) {
+    // أول ربط: نحتفظ بنسخة من بيانات الجهاز قبل ما تندمج مع السحابة
+    try {
+      await dbSetMany([['pre-sync', JSON.stringify({ app: 'guard', v: 1, date: new Date().toISOString(), state: stateData(), images: {} })], ['cloud-on', true]]);
+    } catch (e) { setCloudStatus('error', e); return; }
+    if (cloud.user !== user) return;
+    cloud.base = { uid: user.uid, buckets: new Map() };
+  }
+  cloud.sync = createSync({
+    state: S, base: cloud.base, transport: cloud.api.transportFor(user.uid),
+    persist: () => { clearTimeout(saveT); saveT = setTimeout(persist, 200); },
+    onRemote: () => { buildIndex(); remoteRender(); },
+    onStatus: setCloudStatus,
+    online: () => navigator.onLine !== false,
+  });
+  cloud.sync.start();
+  if (S.tab === 'settings') remoteRender();
+}
+
+// تحديث الصفحة بعد تغيير جاي من جهاز ثاني، بدون ما نقطع كتابة أو مسح أو نافذة مفتوحة
+let remoteT;
+function remoteRender() {
+  clearTimeout(remoteT);
+  remoteT = setTimeout(() => {
+    if (scan) { if (scan.mode === 'doc') refreshDocList(); return remoteRender.wait(); }
+    const a = document.activeElement;
+    if (document.querySelector('.modal') || document.querySelector('.launch') || S.accounting.printing || (a && a.closest('#view') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return remoteRender.wait();
+    if (S.tab === 'home') return; // الرئيسية تقرأ البيانات من جديد مع كل فتح
+    if (S.openDoc && !docById(S.openDoc)) S.openDoc = null;
+    if (S.openDebt && !debtById(S.openDebt)) S.openDebt = null;
+    const y = window.scrollY;
+    render();
+    window.scrollTo(0, y);
+  }, 150);
+}
+remoteRender.wait = () => { remoteT = setTimeout(remoteRender, 1000); };
+window.addEventListener('online', () => { if (cloud.sync) cloud.sync.push(); });
+window.addEventListener('offline', () => { if (cloud.sync) setCloudStatus('offline'); });
+
+function cloudSection() {
+  if (cloud.user) return `<div class="sec">
+      <h3>المزامنة السحابية</h3>
+      <div class="hint">الحساب: <bdi>${esc(cloud.user.email || '')}</bdi></div>
+      <div class="hint cloud-status">${esc(CLOUD_LABEL[cloud.status] + (cloud.error ? ' • ' + cloud.error : ''))}</div>
+      <div class="hint">صور الطلبات والفواتير تبقى على الجهاز اللي أضافها. انقلها بالنسخة الاحتياطية.</div>
+      <div class="btns"><button class="ghost" data-act="cloud-backup">نسخة ما قبل المزامنة</button><button class="ghost" data-act="cloud-logout">تسجيل الخروج</button></div>
+    </div>`;
+  return `<div class="sec">
+      <h3>المزامنة السحابية</h3>
+      <div class="hint">سجّل دخولك عشان تتزامن بياناتك بين أجهزتك. التطبيق يشتغل عادي بدونها وبدون إنترنت.</div>
+      <button class="big green" data-act="cloud-login">تسجيل الدخول</button>
+    </div>`;
+}
+
+const cloudWarn = () => (cloud.user ? '\n⚠️ المزامنة شغّالة: التغيير بينطبق على السحابة وكل أجهزتك.' : '');
+
+function cloudLogin() {
+  const m = modal(`<h3>تسجيل الدخول</h3>
+    <form id="c_form">
+      <label>الإيميل<input id="c_email" type="email" dir="ltr" autocomplete="username" required></label>
+      <label>كلمة المرور<input id="c_pass" type="password" dir="ltr" autocomplete="current-password" required></label>
+      <div class="note" id="c_err" role="alert" hidden></div>
+      <div class="btns"><button class="big green" id="c_ok" type="submit">دخول</button><button class="ghost" type="button" data-act="close-modal">إلغاء</button></div>
+      <div class="btns"><button class="ghost" type="button" id="c_reset">نسيت كلمة المرور</button></div>
+    </form>`);
+  const say = (t) => { const e = $('#c_err', m); e.textContent = t; e.hidden = !t; };
+  const attempt = async (fn) => {
+    const btn = $('#c_ok', m);
+    say(''); btn.disabled = true;
+    try { await fn(await loadCloud()); } catch (e) { say(cloud.api ? cloud.api.errorText(e) : 'تعذّر تحميل المزامنة، تأكد من الإنترنت'); } finally { btn.disabled = false; }
+  };
+  $('#c_form', m).onsubmit = (ev) => {
+    ev.preventDefault();
+    attempt(async (api) => { await api.login($('#c_email', m).value.trim(), $('#c_pass', m).value); m.remove(); toast('تم تسجيل الدخول'); });
+  };
+  $('#c_reset', m).onclick = () => {
+    const email = $('#c_email', m).value.trim();
+    if (!email) return say('اكتب إيميلك أول');
+    attempt(async (api) => { await api.resetPassword(email); say('إذا الإيميل مسجّل، بيوصلك رابط تغيير كلمة المرور'); });
+  };
 }
 // نتذكر إذا قسم حساب التكلفة مفتوح عشان ما يتسكّر مع كل تحديث للصفحة
 document.addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('cost')) S.costOpen = e.target.open; }, true);
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(true); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { persist(); if (cloud.sync) cloud.sync.push(); } });
 
 function toast(msg) {
   const t = $('#toast');
@@ -201,7 +314,7 @@ function render() {
   const header = $('#brand-header');
   header.hidden = isHome;
   $('#tabs').hidden = isHome;
-  header.innerHTML = isHome ? '' : '<button class="brand-home" data-tab="home" aria-label="العودة للرئيسية"><span class="brand-home-mark">ج</span><span class="brand-home-name">جارد</span><span class="brand-home-dot">✦</span></button><div class="header-context"><strong>مساحة العمل</strong><span>إدارة المخزون والطلبات والمحاسبة</span></div><div class="header-session"><i></i> محفوظ على هذا الجهاز</div>';
+  header.innerHTML = isHome ? '' : '<button class="brand-home" data-tab="home" aria-label="العودة للرئيسية"><span class="brand-home-mark">ج</span><span class="brand-home-name">جارد</span><span class="brand-home-dot">✦</span></button><div class="header-context"><strong>مساحة العمل</strong><span>إدارة المخزون والطلبات والمحاسبة</span></div><div class="header-session"><i></i> <span class="cloud-status">' + CLOUD_LABEL[cloud.status] + '</span></div>';
   $('#tabs').innerHTML = TABS.map(([k, ic, t]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span>${ic}</span>${t}</button>`).join('');
   if (isHome) viewHome();
   else if (S.tab === 'inv') viewInv();
@@ -1025,6 +1138,7 @@ function viewSettings() {
       ${im ? `<div class="hint">آخر استيراد: ${esc(im.date)} • ${im.count} صنف${im.dup ? ` • ${im.dup} سطر مكرر` : ''}</div>` : ''}
       ${im && im.both && im.both.length ? `<div class="note">⚠️ هذي الأرقام موجودة تحت D وتحت B معاً: ${esc(im.both.join('، '))}. التطبيق بيسألك أي واحد تقصد وقت المسح.</div>` : ''}
     </div>
+    ${cloudSection()}
     <div class="sec">
       <h3>نسخة احتياطية</h3>
       <div class="hint">انقل بياناتك بين الجوال والكمبيوتر: الأصناف والكميات المعدودة والطلبات والفواتير.</div>
@@ -1039,7 +1153,7 @@ function viewSettings() {
       <h3>حذف كل البيانات</h3>
       <button class="red" data-act="wipe">حذف الأصناف والطلبات والفواتير</button>
     </div>
-    <div class="hint">جارد 1.1 • كل البيانات محفوظة على جهازك فقط.</div>`;
+    <div class="hint">جارد 1.1 • ${cloud.user ? 'بياناتك على جهازك وفي حسابك السحابي.' : 'كل البيانات محفوظة على جهازك فقط.'}</div>`;
   $('#fSalla').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importSalla(f); };
   $('#fBackup').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
 }
@@ -1053,7 +1167,7 @@ async function exportBackup() {
       if (d.type === 'order') { const im = await dbGet('img:' + d.id); if (im) images[d.id] = im; }
     }
     for (const e of S.expenses) if (e.hasImg) { const im = await dbGet('img:' + e.id); if (im) images[e.id] = im; }
-    const data = { app: 'guard', v: 1, date: new Date().toISOString(), state: { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts, expenses: S.expenses }, images };
+    const data = { app: 'guard', v: 1, date: new Date().toISOString(), state: stateData(), images };
     await saveAndShare(`guard-backup-${new Date().toISOString().slice(0, 10)}.json`, strToB64(JSON.stringify(data)), 'نسخة جارد الاحتياطية');
   } catch (e) {
     alert('تعذّر تصدير النسخة: ' + (e && e.message ? e.message : e));
@@ -1065,7 +1179,7 @@ async function importBackup(file) {
   try { data = JSON.parse(await file.text()); } catch (e) { alert('هذا الملف مو نسخة احتياطية صالحة.'); return; }
   if (!data || data.app !== 'guard' || !data.state) { alert('هذا الملف مو نسخة احتياطية من جارد.'); return; }
   const st = data.state;
-  if (!confirm(`استيراد النسخة يستبدل كل البيانات الحالية.\nالنسخة فيها ${(st.items || []).length} صنف و${(st.docs || []).length} طلب/فاتورة. تكمّل؟`)) return;
+  if (!confirm(`استيراد النسخة يستبدل كل البيانات الحالية.\nالنسخة فيها ${(st.items || []).length} صنف و${(st.docs || []).length} طلب/فاتورة.${cloudWarn()} تكمّل؟`)) return;
   try {
     busy('جاري الاستيراد…');
     S.items = st.items || [];
@@ -1453,7 +1567,7 @@ document.addEventListener('click', async (e) => {
       if (confirm('تصفير كل الكميات المعدودة؟')) { S.items.forEach((i) => { i.counted = 0; i.t = false; }); save(true); toast('تم التصفير'); }
       break;
     case 'wipe':
-      if (confirm('حذف كل الأصناف والطلبات والفواتير؟ ما يمكن التراجع.')) {
+      if (confirm('حذف كل الأصناف والطلبات والفواتير؟' + cloudWarn() + ' ما يمكن التراجع.')) {
         S.docs.forEach((d) => dbDel('img:' + d.id));
         S.items = []; S.docs = []; S.meta = {}; S.queue = []; S.accounting = { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }; buildIndex(); save(true); render(); toast('تم الحذف');
       }
@@ -1479,6 +1593,16 @@ document.addEventListener('click', async (e) => {
       setTimeout(() => { document.body.classList.remove('printing-accounting'); S.accounting.printing = false; render(); }, 3000);
       break;
     case 'backup-export': exportBackup(); break;
+    case 'cloud-login': cloudLogin(); break;
+    case 'cloud-logout':
+      if (confirm('تسجيل الخروج؟ بياناتك تبقى على هذا الجهاز وتوقف المزامنة.')) { try { await cloud.api.logout(); } catch (err) { alert('تعذّر تسجيل الخروج: ' + cloud.api.errorText(err)); } }
+      break;
+    case 'cloud-backup': {
+      const b = await dbGet('pre-sync');
+      if (!b) { toast('ما فيه نسخة محفوظة على هذا الجهاز'); break; }
+      try { await saveAndShare('guard-before-sync.json', strToB64(b), 'نسخة جارد قبل المزامنة'); } catch (err) { alert('تعذّر تصدير النسخة: ' + (err.message || err)); }
+      break;
+    }
   }
 });
 
@@ -1514,8 +1638,12 @@ try {
 } catch (e) {}
 
 (async function init() {
+  let cloudOn = false;
   try {
     const st = await dbGet('state');
+    const base = await dbGet('sync-base');
+    if (st && base) cloud.base = base;
+    cloudOn = await dbGet('cloud-on');
     if (st) {
       S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.debts = st.debts || []; S.expenses = st.expenses || [];
       S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
@@ -1530,7 +1658,9 @@ try {
         save(true);
       }
     }
+    cloud.loaded = true;
   } catch (e) {}
   buildIndex();
   render();
+  if (cloudOn) loadCloud().catch(() => setCloudStatus('offline'));
 })();
