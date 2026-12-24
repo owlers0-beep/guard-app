@@ -9,6 +9,7 @@ import { parseInvoiceOcr } from './ocr.js';
 import { startScanner, stopScanner, isNative, hasWebCamera, webCameraOn } from './scanner.js';
 import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64, exportMonthlyReport, PAYMENT_GROUPS } from './io.js';
 import { landedCosts } from './landed.js';
+import { startPlexus } from './plexus.js';
 import { debtTotal, debtStatus, DEBT_LABEL } from './debts.js';
 import logoUrl from './logo.png';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
@@ -90,7 +91,7 @@ function viewHome() {
   const orbits = [...new Set(TABS.map((_, i) => radius(i % rings)))];
   $('#view').innerHTML = `
     <section class="home-screen" aria-label="القائمة الرئيسية">
-      <div class="sky" aria-hidden="true"></div>
+      <canvas class="sky" aria-hidden="true"></canvas>
       <div class="sky-facts" aria-hidden="true"></div>
       <div class="solar">
         ${orbits.map((r) => `<i class="orbit-ring" style="--r:${r}%"></i>`).join('')}
@@ -106,6 +107,7 @@ function viewHome() {
       </div>
       <p class="home-hint">اختر كوكباً للبدء</p>
     </section>`;
+  startPlexus($('.sky'));
   startSkyFacts();
 }
 
