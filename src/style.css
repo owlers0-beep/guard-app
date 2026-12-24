@@ -351,36 +351,40 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 .solar { position: relative; z-index: 1; width: min(94vw, calc(100dvh - 150px), 760px); aspect-ratio: 1; flex: none; }
 .orbit-ring { position: absolute; left: 50%; top: 50%; width: calc(var(--r) * 2); aspect-ratio: 1; border: 1px dashed rgba(0, 229, 255, .16); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
 
-.sun { position: absolute; left: 50%; top: 50%; z-index: 2; display: flex; width: 30%; aspect-ratio: 1; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; color: #3b2a05;
-  background: radial-gradient(circle at 38% 32%, #fff7d1 0%, #ffd56b 34%, #f4a62a 68%, #d9771a 100%);
-  box-shadow: 0 0 0 10px rgba(255, 201, 92, .08), 0 0 40px 8px rgba(255, 190, 80, .3), inset -10px -14px 30px rgba(180, 80, 10, .35);
+/* الشمس: نواة الشبكة — زجاج داكن بحلقة سماوية مضيئة */
+.sun { position: absolute; left: 50%; top: 50%; z-index: 2; display: flex; width: 30%; aspect-ratio: 1; flex-direction: column; align-items: center; justify-content: center; border: 1.5px solid rgba(0, 229, 255, .75); border-radius: 50%; color: #c9fbff;
+  background: radial-gradient(circle at 50% 40%, rgba(0, 70, 80, .9) 0%, rgba(0, 28, 34, .92) 62%, rgba(0, 12, 15, .95) 100%);
+  box-shadow: 0 0 0 6px rgba(0, 229, 255, .06), 0 0 38px rgba(0, 229, 255, .35), inset 0 0 30px rgba(0, 229, 255, .18);
   transform: translate(-50%, -50%); pointer-events: none; }
-/* توهج الشمس: طبقة منفصلة تتحرك بالحجم والشفافية بدل تحريك الظل (أخف على الجوال) */
-.sun::after { content: ""; position: absolute; inset: -70%; z-index: -2; border-radius: 50%; background: radial-gradient(closest-side, transparent 40%, rgba(255, 190, 80, .3) 44%, rgba(255, 170, 60, .1) 70%, transparent); animation: sun-pulse 6s ease-in-out infinite; }
-.sun::before { content: ""; position: absolute; inset: -18%; z-index: -1; border-radius: 50%; background: conic-gradient(from 0deg, transparent, rgba(255, 214, 120, .22), transparent 30%, rgba(255, 214, 120, .18), transparent 62%, rgba(255, 214, 120, .2), transparent); -webkit-mask: radial-gradient(closest-side, #000 55%, transparent); mask: radial-gradient(closest-side, #000 55%, transparent); animation: spin 40s linear infinite; }
-.sun-name { font: 700 clamp(34px, 9vw, 78px)/1 "Traditional Arabic", "Noto Naskh Arabic", Georgia, serif; color: #3d2603; text-shadow: 0 1px 0 rgba(255, 245, 210, .6); }
-.sun-tag { margin-top: 2px; color: rgba(61, 38, 3, .75); font-size: clamp(10px, 2.4vw, 13px); font-weight: 700; letter-spacing: .08em; }
+/* توهج النواة: طبقة منفصلة تتحرك بالحجم والشفافية بدل تحريك الظل (أخف على الجوال) */
+.sun::after { content: ""; position: absolute; inset: -60%; z-index: -2; border-radius: 50%; background: radial-gradient(closest-side, transparent 44%, rgba(0, 229, 255, .16) 50%, rgba(0, 229, 255, .05) 72%, transparent); animation: sun-pulse 6s ease-in-out infinite; }
+.sun::before { content: ""; position: absolute; inset: -12%; z-index: -1; border-radius: 50%; background: conic-gradient(from 0deg, transparent, rgba(0, 240, 255, .5) 8%, transparent 20%, transparent 50%, rgba(255, 70, 70, .35) 58%, transparent 70%); -webkit-mask: radial-gradient(closest-side, transparent 88%, #000 90%, #000 97%, transparent); mask: radial-gradient(closest-side, transparent 88%, #000 90%, #000 97%, transparent); animation: spin 12s linear infinite; }
+.sun-name { font: 700 clamp(34px, 9vw, 78px)/1 "Traditional Arabic", "Noto Naskh Arabic", Georgia, serif; color: #e6fdff; text-shadow: 0 0 18px rgba(0, 229, 255, .7); }
+.sun-tag { margin-top: 2px; color: rgba(140, 240, 255, .8); font-size: clamp(10px, 2.4vw, 13px); font-weight: 700; letter-spacing: .08em; }
 @keyframes sun-pulse { 50% { transform: scale(1.1); opacity: .75; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* كل كوكب في طبقة تدور حول المركز، والكوكب نفسه يدور عكسها عشان يبقى النص معتدل */
+.orbit::before { content: ""; position: absolute; left: 50%; top: calc(50% - var(--r)); width: 1px; height: var(--r); background: linear-gradient(rgba(0, 229, 255, .55), rgba(0, 229, 255, .08)); }
 .orbit { position: absolute; inset: 0; z-index: 3; transform: rotate(var(--a)); animation: orbit 90s linear infinite; pointer-events: none; }
 .planet-pos { position: absolute; left: 50%; top: calc(50% - var(--r)); transform: translate(-50%, -50%) rotate(calc(-1 * var(--a))); animation: counter-orbit 90s linear infinite; }
 @keyframes orbit { from { transform: rotate(var(--a)); } to { transform: rotate(calc(var(--a) + 360deg)); } }
 @keyframes counter-orbit { from { transform: translate(-50%, -50%) rotate(calc(-1 * var(--a))); } to { transform: translate(-50%, -50%) rotate(calc(-1 * var(--a) - 360deg)); } }
 .solar:hover :is(.orbit, .planet-pos), .solar:focus-within :is(.orbit, .planet-pos), .solar:active :is(.orbit, .planet-pos) { animation-play-state: paused; }
 
-.planet { position: relative; display: flex; width: clamp(62px, 17vw, 112px); aspect-ratio: 1; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 1px solid hsla(var(--h), 70%, 80%, .55); border-radius: 50%; color: #f4fff9; cursor: pointer; font-family: inherit; pointer-events: auto;
-  background: radial-gradient(circle at 34% 28%, hsl(var(--h), 70%, 72%) 0%, hsl(var(--h), 55%, 42%) 45%, hsl(var(--h), 60%, 16%) 100%);
-  box-shadow: 0 0 22px hsla(var(--h), 80%, 60%, .28), inset -8px -10px 18px rgba(0, 0, 0, .35), inset 4px 5px 10px rgba(255, 255, 255, .12);
-  transition: transform .3s cubic-bezier(.2, .9, .3, 1.4), box-shadow .3s ease; }
-.planet::after { content: ""; position: absolute; inset: -9px; border: 1px solid hsla(var(--h), 80%, 75%, .0); border-radius: 50%; transition: border-color .3s ease, inset .3s ease; }
-.planet:hover, .planet:focus-visible { outline: none; transform: scale(1.12); box-shadow: 0 0 34px hsla(var(--h), 85%, 65%, .55), inset -8px -10px 18px rgba(0, 0, 0, .3), inset 4px 5px 10px rgba(255, 255, 255, .16); }
-.planet:hover::after, .planet:focus-visible::after { inset: -6px; border-color: hsla(var(--h), 80%, 75%, .55); }
+/* الكواكب: عُقد زجاجية في الشبكة */
+.planet { position: relative; display: flex; width: clamp(62px, 17vw, 112px); aspect-ratio: 1; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 0; border: 1px solid rgba(0, 229, 255, .6); border-radius: 50%; color: #dffcff; cursor: pointer; font-family: inherit; pointer-events: auto;
+  background: radial-gradient(circle at 50% 35%, rgba(0, 60, 70, .85) 0%, rgba(0, 22, 27, .9) 70%);
+  box-shadow: 0 0 16px rgba(0, 229, 255, .28), inset 0 0 16px rgba(0, 229, 255, .14);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  transition: transform .3s cubic-bezier(.2, .9, .3, 1.4), box-shadow .3s ease, border-color .3s ease; }
+.planet::after { content: ""; position: absolute; inset: -9px; border: 1px solid rgba(0, 229, 255, 0); border-radius: 50%; transition: border-color .3s ease, inset .3s ease; }
+.planet:hover, .planet:focus-visible { outline: none; transform: scale(1.12); border-color: #00f0ff; box-shadow: 0 0 34px rgba(0, 229, 255, .6), inset 0 0 22px rgba(0, 229, 255, .25); }
+.planet:hover::after, .planet:focus-visible::after { inset: -6px; border-color: rgba(0, 229, 255, .5); }
 .planet.launch { z-index: 5; animation: launch .3s ease-in forwards; }
 @keyframes launch { to { transform: scale(1.7); opacity: 0; filter: blur(2px) brightness(1.4); } }
-.planet-icon { font-size: clamp(20px, 5vw, 32px); line-height: 1; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35)); }
-.planet-label { font-size: clamp(10px, 2.7vw, 14px); font-weight: 700; line-height: 1.2; white-space: nowrap; text-shadow: 0 1px 3px rgba(0, 0, 0, .55); }
+.planet-icon { font-size: clamp(20px, 5vw, 32px); line-height: 1; filter: drop-shadow(0 0 6px rgba(0, 229, 255, .45)); }
+.planet-label { font-size: clamp(10px, 2.7vw, 14px); font-weight: 700; line-height: 1.2; white-space: nowrap; text-shadow: 0 0 8px rgba(0, 229, 255, .5); }
 .home-hint { position: relative; z-index: 1; margin: 0; color: rgba(160, 240, 255, .55); font-size: 12px; letter-spacing: .05em; }
 
 /* ================= حركة الانتقالات ================= */
