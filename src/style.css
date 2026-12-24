@@ -1,6 +1,8 @@
+/* خط MS Ajel لكل التطبيق (من arfonts.net، ترخيصه غير معروف) */
+@font-face { font-family: "Ajel"; src: url("./fonts/ms-ajel.ttf") format("truetype"); font-display: swap; }
 :root { --g:#16a34a; --r:#dc2626; --a:#d97706; --ink:#0f172a; --mut:#64748b; --bg:#f1f5f9; --card:#fff; --line:#e2e8f0; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif; font-size: 16px; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: "Ajel", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif; font-size: 16px; }
 html.scanning, html.scanning body { background: transparent !important; }
 body.barcode-scanner-active { visibility: hidden; }
 .barcode-scanner-modal { visibility: visible; }
@@ -15,7 +17,7 @@ h1 { margin: 4px 0 2px; font-size: 22px; }
 h3 { margin: 6px 0 10px; }
 .stats { color: var(--mut); font-size: 13px; margin-bottom: 10px; }
 .empty { background: #fff7ed; border: 1px solid #fed7aa; padding: 12px; border-radius: 12px; margin: 8px 0; }
-button { font-family: inherit; }
+button, input, select, textarea { font-family: inherit; }
 .big { display: block; width: 100%; border: 0; border-radius: 14px; padding: 15px; font-size: 18px; font-weight: 700; color: #fff; background: var(--ink); margin: 8px 0; text-align: center; }
 .big.green { background: var(--g); } .big.red { background: var(--r); }
 .ghost { border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 10px 12px; font-size: 14px; }
@@ -108,8 +110,8 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 #brand-header[hidden], #tabs[hidden] { display: none; }
 #brand-header { display: flex; justify-content: center; align-items: center; min-height: 58px; padding: 4px 12px; background: linear-gradient(180deg, #f8fffb, #eef8f2); border-bottom: 1px solid #d5e9df; }
 .brand-home { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid #c9e5d6; border-radius: 999px; background: #fff; color: #315d4b; font-family: inherit; cursor: pointer; }
-.brand-home-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #153b2e; color: var(--pearl); font: 700 19px/1 "Traditional Arabic", "Noto Naskh Arabic", Georgia, serif; }
-.brand-home-name { font: 700 20px/1 "Traditional Arabic", "Noto Naskh Arabic", Georgia, serif; color: #376d56; }
+.brand-home-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #153b2e; color: var(--pearl); font: 700 19px/1 system-ui, sans-serif; } /* الخط ما فيه شكل "ج" المنفردة */
+.brand-home-name { font: 700 20px/1 "Ajel", system-ui, sans-serif; color: #376d56; }
 .brand-home-dot { color: #8bb89f; font-size: 12px; }
 
 
@@ -360,7 +362,7 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 /* توهج النواة: طبقة منفصلة تتحرك بالحجم والشفافية بدل تحريك الظل (أخف على الجوال) */
 .sun::after { content: ""; position: absolute; inset: -60%; z-index: -2; border-radius: 50%; background: radial-gradient(closest-side, transparent 44%, rgba(0, 229, 255, .16) 50%, rgba(0, 229, 255, .05) 72%, transparent); animation: sun-pulse 6s ease-in-out infinite; }
 .sun::before { content: ""; position: absolute; inset: -12%; z-index: -1; border-radius: 50%; background: conic-gradient(from 0deg, transparent, rgba(0, 240, 255, .5) 8%, transparent 20%, transparent 50%, rgba(255, 70, 70, .35) 58%, transparent 70%); -webkit-mask: radial-gradient(closest-side, transparent 88%, #000 90%, #000 97%, transparent); mask: radial-gradient(closest-side, transparent 88%, #000 90%, #000 97%, transparent); animation: spin 12s linear infinite; }
-.sun-name { font: 700 clamp(34px, 9vw, 78px)/1 "Traditional Arabic", "Noto Naskh Arabic", Georgia, serif; color: #e6fdff; text-shadow: 0 0 18px rgba(0, 229, 255, .7); }
+.sun-name { font: 700 clamp(34px, 9vw, 78px)/1 "Ajel", system-ui, sans-serif; color: #e6fdff; text-shadow: 0 0 18px rgba(0, 229, 255, .7); }
 .sun-tag { margin-top: 2px; color: rgba(140, 240, 255, .8); font-size: clamp(10px, 2.4vw, 13px); font-weight: 700; letter-spacing: .08em; }
 @keyframes sun-pulse { 50% { transform: scale(1.1); opacity: .75; } }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -501,11 +503,49 @@ html[data-nav="home"]::view-transition-new(root) { animation-name: home-in; }
 .x-hit small, .x-pcard small { display: block; color: var(--mut); }
 .x-img span { color: var(--mut); font-weight: 400; }
 
-/* الأرباح الشهرية */
-.sum-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
-.sum-card { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 12px; background: #f1f8f4; }
-.sum-card span { color: var(--mut); font-size: 12px; }
-.sum-card b { font-size: 18px; font-variant-numeric: tabular-nums; color: #183c2b; }
-.sum-card.neg b { color: #9a3412; }
-.sum-card.net { background: #1d6247; } .sum-card.net span { color: #cdeedd; } .sum-card.net b { color: #fff; }
-.sum-card.loss { background: #991b1b; } .sum-card.loss span { color: #fecaca; }
+/* الأرباح الشهرية: صفحة تحليل بيانات، كل قسم في بطاقة منفصلة */
+.dash-months { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; }
+.dash-months button { flex: none; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font-size: 15px; }
+.dash-months button.on { border-color: #1b3a52; background: #1b3a52; color: #fff; }
+.dash-sec { margin: 0 0 14px; padding: 16px; border: 1.5px solid #d5dee6; border-radius: 16px; background: #fff; }
+.dash-sec h2 { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1.5px solid #e6edf2; font-size: 19px; color: #1b3a52; }
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (min-width: 900px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
+.kpi { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid #e3eaf0; border-radius: 12px; background: #f7fafc; }
+.kpi span { color: #5b6b78; font-size: 14px; }
+.kpi b { font-size: 24px; line-height: 1.1; color: #191919; font-variant-numeric: tabular-nums; }
+.kpi small { color: #7a8894; font-size: 13px; }
+.kpi.neg b { color: #b42318; }
+.kpi.net { border-color: #1d6247; background: #1d6247; } .kpi.net span, .kpi.net small { color: #cdeedd; } .kpi.net b { color: #fff; }
+.kpi.loss { border-color: #b42318; background: #b42318; } .kpi.loss span, .kpi.loss small { color: #fde2df; }
+
+/* أعمدة صافي الربح: الموجب فوق خط الصفر والسالب تحته */
+.vbars { display: flex; align-items: stretch; gap: 10px; min-height: 220px; overflow-x: auto; padding-top: 4px; }
+.vbar { position: relative; display: flex; flex: 1 0 64px; max-width: 120px; flex-direction: column; align-items: stretch; gap: 6px; padding: 4px; border: 0; border-radius: 10px; background: none; color: #191919; cursor: pointer; }
+.vbar.on { background: #eef4f9; }
+.vbar-val { font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+.vbar-track { position: relative; flex: 1; min-height: 150px; border-bottom: 1.5px solid #8a99a6; }
+.vbar-track i { position: absolute; right: 22%; left: 22%; bottom: 0; height: var(--h); min-height: 2px; border-radius: 4px 4px 0 0; background: #257de0; }
+.vbar-track i.neg { background: #ec4647; }
+/* فيه شهر بخسارة: خط الصفر في النص، الربح فوقه والخسارة تحته */
+.has-neg .vbar-track { border-bottom: 0; background: linear-gradient(#8a99a6, #8a99a6) center / 100% 1.5px no-repeat; }
+.has-neg .vbar-track i { bottom: 50%; height: calc(var(--h) / 2); }
+.has-neg .vbar-track i.neg { top: 50%; bottom: auto; border-radius: 0 0 4px 4px; }
+.vbar-lbl { font-size: 13px; color: #5b6b78; text-align: center; }
+.vbar:hover::after, .vbar:focus-visible::after { content: attr(data-tip); position: absolute; top: 30px; left: 50%; z-index: 5; padding: 8px 10px; border-radius: 8px; background: #191919; color: #fff; font-size: 13px; line-height: 1.5; white-space: pre; text-align: start; transform: translateX(-50%); pointer-events: none; }
+.vbar:focus-visible { outline: 2px solid #257de0; }
+
+/* توزيع المصروفات: أعمدة أفقية من الأكبر للأصغر */
+.hbar { display: grid; grid-template-columns: minmax(90px, 32%) 1fr auto; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid #eef2f5; }
+.hbar:first-of-type { border-top: 0; }
+.hbar-lbl { font-size: 15px; }
+.hbar-track { height: 14px; border-radius: 4px; background: #eef2f5; }
+.hbar-track i { display: block; width: var(--w); height: 100%; border-radius: 4px; background: #257de0; }
+.hbar b { font-size: 15px; font-variant-numeric: tabular-nums; }
+
+.dash-table-wrap { overflow-x: auto; }
+.dash-table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.dash-table th { padding: 8px 6px; border-bottom: 1.5px solid #d5dee6; color: #5b6b78; font-weight: 600; text-align: start; }
+.dash-table td { padding: 9px 6px; border-bottom: 1px solid #eef2f5; white-space: nowrap; }
+.dash-table tr.on td { background: #eef4f9; }
+.dash-table td.loss { color: #b42318; }

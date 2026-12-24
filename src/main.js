@@ -114,7 +114,7 @@ function viewHome() {
 
 // معلومات من البيانات تظهر وتختفي بهدوء في أماكن عشوائية خارج النظام الشمسي
 function skyFacts() {
-  const fmt = (v) => new Intl.NumberFormat('ar-SA', { maximumFractionDigits: 0 }).format(v);
+  const fmt = (v) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(v);
   const counted = S.items.filter((i) => i.t || i.counted > 0).length;
   const openOrders = S.docs.filter((d) => d.type === 'order' && !docComplete(d)).length;
   const invoices = S.docs.filter((d) => d.type === 'invoice').length;
@@ -412,7 +412,7 @@ function viewDoc() {
 
 /* ================= حساب تكلفة المنتجات (الفواتير) ================= */
 const COST_PRESETS = ['شحن', 'توصيل', 'جمارك', 'تخليص جمركي', 'ضريبة', 'أخرى'];
-const sar = (v) => new Intl.NumberFormat('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+const sar = (v) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
 const docCost = (d) => (d.cost ||= { rate: 1, extras: [] });
 
 function costSection(d) {
@@ -549,7 +549,7 @@ async function debtPdf(d) {
 }
 
 /* ================= المصروفات ================= */
-const monthName = (k) => new Date(k + '-01T12:00:00').toLocaleDateString('ar-SA-u-ca-gregory', { month: 'long', year: 'numeric' });
+const monthName = (k) => new Date(k + '-01T12:00:00').toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { month: 'long', year: 'numeric' });
 
 function viewExpenses() {
   const months = groupByMonth(S.expenses);
@@ -588,20 +588,57 @@ function savedProducts() {
 }
 
 function viewSummary() {
-  const months = monthlySummary(accountingOrders(), S.expenses);
-  const card = (label, v, cls = '') => `<div class="sum-card ${cls}"><span>${label}</span><b>${sar(v)}</b></div>`;
+  const all = monthlySummary(accountingOrders(), S.expenses);
+  if (!all.length) {
+    $('#view').innerHTML = '<h1>الأرباح الشهرية</h1><div class="hint">ما فيه بيانات بعد. ارفع الفواتير في المحاسبة وسجّل المصروفات.</div>';
+    return;
+  }
+  const g = all.find((x) => x.month === S.sumMonth) || all[0];
+  const label = (x) => (x.month ? monthName(x.month) : 'بدون تاريخ');
+  const num = (v) => (v < 0 ? '−' : '') + sar(Math.abs(v));
+  const money = (v) => `<bdi dir="ltr">${num(v)}</bdi>`; // الإشارة السالبة تبقى قبل الرقم
+  const kpi = (title, v, note, cls = '') => `<div class="kpi ${cls}"><span>${title}</span><b>${money(v)}</b><small>${note}</small></div>`;
+  // الأقدم يمين والأحدث يسار، مثل اتجاه القراءة
+  const series = all.filter((x) => x.month).slice().reverse();
+  const max = Math.max(1, ...series.map((x) => Math.abs(x.net)));
+  const hasNeg = series.some((x) => x.net < 0);
+  const cats = Object.keys(EXP_CATS).filter((c) => g.byCat[c]).sort((a, b) => g.byCat[b] - g.byCat[a]);
+  const catMax = Math.max(1, ...cats.map((c) => g.byCat[c]));
   $('#view').innerHTML = `
     <h1>الأرباح الشهرية</h1>
-    <div class="hint">صافي الربح = ربح المبيعات (من المحاسبة) − كل المصروفات المسجلة في الشهر.</div>
-    ${months.map((g) => `<section class="sec sum-month">
-      <div class="exp-head"><b>${g.month ? esc(monthName(g.month)) : 'بدون تاريخ'}</b><span>${g.orders} طلب</span></div>
-      <div class="sum-grid">
-        ${card('إجمالي المبيعات', g.revenue)}${card('ربح المبيعات', g.profit)}
-        ${card('المصروفات', g.expenses, 'neg')}${card('صافي الربح', g.net, g.net < 0 ? 'net loss' : 'net')}
+    <div class="dash-months" role="tablist" aria-label="اختر الشهر">${all.map((x) => `<button role="tab" aria-selected="${x === g}" data-act="sum-month" data-m="${x.month}" class="${x === g ? 'on' : ''}">${esc(label(x))}</button>`).join('')}</div>
+
+    <section class="dash-sec">
+      <h2>ملخص ${esc(label(g))}</h2>
+      <div class="kpis">
+        ${kpi('إجمالي المبيعات', g.revenue, `${g.orders} طلب`)}
+        ${kpi('ربح المبيعات', g.profit, 'بعد تكلفة المنتجات')}
+        ${kpi('المصروفات', g.expenses, 'كل الأنواع', 'neg')}
+        ${kpi('صافي الربح', g.net, 'الربح − المصروفات', g.net < 0 ? 'net loss' : 'net')}
       </div>
-      ${g.expenses ? `<div class="exp-cats">${Object.keys(EXP_CATS).filter((c) => g.byCat[c]).map((c) => `<span>${EXP_CATS[c]}: <b>${sar(g.byCat[c])}</b></span>`).join('')}</div>` : ''}
       ${g.noCost ? `<div class="note">⚠️ ${g.noCost} طلب بدون تكلفة، فربحه مو داخل في الحساب. أضف تكلفة منتجاته في المحاسبة.</div>` : ''}
-    </section>`).join('') || '<div class="hint">ما فيه بيانات بعد. ارفع الفواتير في المحاسبة وسجّل المصروفات.</div>'}`;
+    </section>
+
+    <section class="dash-sec">
+      <h2>صافي الربح لكل شهر</h2>
+      ${series.length ? `<div class="vbars${hasNeg ? ' has-neg' : ''}">${series.map((x) => `<button class="vbar${x === g ? ' on' : ''}" data-act="sum-month" data-m="${x.month}" aria-label="${esc(label(x))}: صافي الربح ${num(x.net)} ر.س" data-tip="${esc(label(x))}&#10;المبيعات ${sar(x.revenue)}&#10;الربح ${sar(x.profit)}&#10;المصروفات ${sar(x.expenses)}&#10;الصافي ${num(x.net)}">
+        <span class="vbar-val">${money(x.net)}</span>
+        <span class="vbar-track"><i class="${x.net < 0 ? 'neg' : ''}" style="--h:${Math.round((Math.abs(x.net) / max) * 100)}%"></i></span>
+        <span class="vbar-lbl">${esc(label(x))}</span></button>`).join('')}</div>` : '<div class="hint">ما فيه أشهر بتاريخ.</div>'}
+    </section>
+
+    <section class="dash-sec">
+      <h2>توزيع مصروفات ${esc(label(g))}</h2>
+      ${cats.length ? cats.map((c) => `<div class="hbar" title="${EXP_CATS[c]}: ${sar(g.byCat[c])} ر.س"><span class="hbar-lbl">${EXP_CATS[c]}</span><span class="hbar-track"><i style="--w:${Math.round((g.byCat[c] / catMax) * 100)}%"></i></span><b>${sar(g.byCat[c])}</b></div>`).join('') : '<div class="hint">ما فيه مصروفات مسجلة في هذا الشهر.</div>'}
+    </section>
+
+    <section class="dash-sec">
+      <h2>كل الأشهر</h2>
+      <div class="dash-table-wrap"><table class="dash-table">
+        <thead><tr><th>الشهر</th><th>المبيعات</th><th>الربح</th><th>المصروفات</th><th>الصافي</th></tr></thead>
+        <tbody>${all.map((x) => `<tr class="${x === g ? 'on' : ''}"><td>${esc(label(x))}</td><td>${sar(x.revenue)}</td><td>${sar(x.profit)}</td><td>${sar(x.expenses)}</td><td class="${x.net < 0 ? 'loss' : ''}">${money(x.net)}</td></tr>`).join('')}</tbody>
+      </table></div>
+    </section>`;
 }
 
 function newExpense() {
@@ -746,7 +783,7 @@ function renderLres() {
 
 /* ================= الإعدادات ================= */
 function accountingMoney(value) {
-  return value == null ? '—' : new Intl.NumberFormat('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ر.س';
+  return value == null ? '—' : new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ر.س';
 }
 
 function accountingMergeOrders(existing, incoming) {
@@ -855,7 +892,7 @@ function viewAccounting() {
       '<td>' + accountingMoney(o.paymentFee) + '</td>' +
       '<td>' + accountingMoney(o.shipping) + '</td>' +
       '<td class="' + (o.profit == null ? 'is-blank' : '') + '">' + accountingMoney(o.profit) + '</td>' +
-      '<td>' + (o.margin == null ? '—' : new Intl.NumberFormat('ar-SA', { style: 'percent', maximumFractionDigits: 1 }).format(o.margin)) + '</td>' +
+      '<td>' + (o.margin == null ? '—' : new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }).format(o.margin)) + '</td>' +
       '<td class="accounting-flags">' + (flags || '<span class="accounting-ok">مكتمل</span>') + '</td>' +
       '<td><button class="accounting-edit-btn" data-act="accounting-edit" data-order-id="' + esc(o.id) + '">تعديل</button></td>' +
       '</tr>';
@@ -1349,6 +1386,7 @@ document.addEventListener('click', async (e) => {
     case 'debt-line-add': { const d = debtById(S.openDebt); d.lines.push({ sku: '', name: '', qty: 1, price: '' }); save(true); viewDebts(); const f = document.querySelectorAll('.debt-line [data-lf="sku"]'); f[f.length - 1].focus(); break; }
     case 'debt-line-del': { const d = debtById(S.openDebt); d.lines.splice(+el.closest('.debt-line').dataset.l, 1); save(true); viewDebts(); break; }
     case 'debt-pdf': debtPdf(debtById(S.openDebt)); break;
+    case 'sum-month': S.sumMonth = el.dataset.m; viewSummary(); break;
     case 'exp-new': newExpense(); break;
     case 'exp-img': {
       const id = el.closest('[data-id]').dataset.id, im = await dbGet('img:' + id);
