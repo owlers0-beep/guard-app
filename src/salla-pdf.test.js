@@ -53,3 +53,10 @@ test('picks the variant from the option values printed under the product', () =>
   assert.equal(first.items[0].resolvedSku, 'v1'); // invoice says "موديل السيارة: ٢٠١٦ وتحت"
   assert.equal(first.cost, 1400);
 });
+
+test('reads the date when an Arabic label sits between the month and the year', () => {
+  // كذا طلع النص في 24 فاتورة حقيقية
+  const page = JSON.parse(JSON.stringify(pages[0]));
+  for (const t of page.items.filter((i) => /Sunday 1 November 2026/.test(i.str))) t.str = t.str.replace('November 2026', 'November   : ﺐ ﻠ ﻄ ﻟ ا   ﺦ ﻳ ر ﺎ ﺗ  2026');
+  assert.equal(parseSallaInvoicePages([page, ...pages.slice(1)], catalog)[0].date, '2026-11-01');
+});

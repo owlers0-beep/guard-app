@@ -355,7 +355,8 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 .sun { position: absolute; left: 50%; top: 50%; z-index: 2; display: flex; width: 30%; aspect-ratio: 1; flex-direction: column; align-items: center; justify-content: center; border: 1.5px solid rgba(0, 229, 255, .75); border-radius: 50%; color: #c9fbff;
   background: radial-gradient(circle at 50% 40%, rgba(0, 70, 80, .9) 0%, rgba(0, 28, 34, .92) 62%, rgba(0, 12, 15, .95) 100%);
   box-shadow: 0 0 0 6px rgba(0, 229, 255, .06), 0 0 38px rgba(0, 229, 255, .35), inset 0 0 30px rgba(0, 229, 255, .18);
-  transform: translate(-50%, -50%); pointer-events: none; }
+  transform: translate(-50%, -50%); padding: 0; font-family: inherit; cursor: pointer; transition: box-shadow .3s ease, border-color .3s ease; }
+.sun:hover, .sun:focus-visible { outline: none; border-color: #00f0ff; box-shadow: 0 0 0 8px rgba(0, 229, 255, .1), 0 0 56px rgba(0, 229, 255, .55), inset 0 0 36px rgba(0, 229, 255, .28); }
 /* توهج النواة: طبقة منفصلة تتحرك بالحجم والشفافية بدل تحريك الظل (أخف على الجوال) */
 .sun::after { content: ""; position: absolute; inset: -60%; z-index: -2; border-radius: 50%; background: radial-gradient(closest-side, transparent 44%, rgba(0, 229, 255, .16) 50%, rgba(0, 229, 255, .05) 72%, transparent); animation: sun-pulse 6s ease-in-out infinite; }
 .sun::before { content: ""; position: absolute; inset: -12%; z-index: -1; border-radius: 50%; background: conic-gradient(from 0deg, transparent, rgba(0, 240, 255, .5) 8%, transparent 20%, transparent 50%, rgba(255, 70, 70, .35) 58%, transparent 70%); -webkit-mask: radial-gradient(closest-side, transparent 88%, #000 90%, #000 97%, transparent); mask: radial-gradient(closest-side, transparent 88%, #000 90%, #000 97%, transparent); animation: spin 12s linear infinite; }
@@ -499,3 +500,12 @@ html[data-nav="home"]::view-transition-new(root) { animation-name: home-in; }
 .x-hit { display: block; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: #fff; font: inherit; text-align: start; }
 .x-hit small, .x-pcard small { display: block; color: var(--mut); }
 .x-img span { color: var(--mut); font-weight: 400; }
+
+/* الأرباح الشهرية */
+.sum-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+.sum-card { display: flex; flex-direction: column; gap: 2px; padding: 10px; border-radius: 12px; background: #f1f8f4; }
+.sum-card span { color: var(--mut); font-size: 12px; }
+.sum-card b { font-size: 18px; font-variant-numeric: tabular-nums; color: #183c2b; }
+.sum-card.neg b { color: #9a3412; }
+.sum-card.net { background: #1d6247; } .sum-card.net span { color: #cdeedd; } .sum-card.net b { color: #fff; }
+.sum-card.loss { background: #991b1b; } .sum-card.loss span { color: #fecaca; }
