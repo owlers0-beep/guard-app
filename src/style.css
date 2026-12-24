@@ -503,49 +503,88 @@ html[data-nav="home"]::view-transition-new(root) { animation-name: home-in; }
 .x-hit small, .x-pcard small { display: block; color: var(--mut); }
 .x-img span { color: var(--mut); font-weight: 400; }
 
-/* الأرباح الشهرية: صفحة تحليل بيانات، كل قسم في بطاقة منفصلة */
-.dash-months { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; }
-.dash-months button { flex: none; padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font-size: 15px; }
-.dash-months button.on { border-color: #1b3a52; background: #1b3a52; color: #fff; }
-.dash-sec { margin: 0 0 14px; padding: 16px; border: 1.5px solid #d5dee6; border-radius: 16px; background: #fff; }
-.dash-sec h2 { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1.5px solid #e6edf2; font-size: 19px; color: #1b3a52; }
+/* الأرباح الشهرية: لوحة تحليل داكنة بالأخضر المضيء، كل قسم في بطاقة منفصلة */
+#app.dash-mode #view { background: radial-gradient(ellipse at 80% 0%, #12301f 0%, #08160f 45%, #050d09 100%); }
+.dash { --d-card: #0f2219; --d-line: rgba(95, 230, 150, .16); --d-ink: #e6fff0; --d-mut: #8fb8a2; --d-green: #1fb45a; --d-glow: #6ff3a6; --d-loss: #e8579f; color: var(--d-ink); max-width: 1100px; margin: 0 auto; }
+.dash h1 { margin: 2px 0 12px; color: var(--d-ink); font-size: 28px; }
+.dash-eyebrow { color: var(--d-green); font-size: 13px; letter-spacing: .12em; }
+.dash-months { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 14px; }
+.dash-months button { flex: none; padding: 8px 16px; border: 1px solid var(--d-line); border-radius: 999px; background: rgba(255, 255, 255, .03); color: var(--d-mut); font-size: 15px; transition: background .2s ease, color .2s ease, box-shadow .2s ease; }
+.dash-months button.on { border-color: var(--d-green); background: rgba(31, 180, 90, .18); color: var(--d-ink); box-shadow: 0 0 16px rgba(31, 180, 90, .35); }
+.dash-sec { position: relative; margin: 0 0 14px; padding: 18px; overflow: hidden; border: 1px solid var(--d-line); border-radius: 18px; background: linear-gradient(160deg, rgba(31, 180, 90, .07), transparent 40%), var(--d-card); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.dash-sec h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--d-line); color: var(--d-ink); font-size: 18px; }
+.dash-sec h2::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--d-green); box-shadow: 0 0 10px var(--d-glow); }
+.dash-empty { color: var(--d-mut); }
+.dash-note { margin-top: 12px; padding: 10px 12px; border: 1px solid rgba(242, 166, 0, .35); border-radius: 12px; background: rgba(242, 166, 0, .08); color: #ffd98a; font-size: 14px; }
+
+/* البطاقة الرئيسية: حلقة الهامش + صافي الربح */
+.dash-hero { display: flex; align-items: center; gap: 22px; background: radial-gradient(circle at 15% 50%, rgba(31, 180, 90, .22), transparent 55%), var(--d-card); }
+.ring { position: relative; flex: none; width: 132px; aspect-ratio: 1; }
+.ring svg { width: 100%; height: 100%; overflow: visible; }
+.ring-bg { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 10; }
+.ring-fg { fill: none; stroke: var(--d-green); stroke-width: 10; stroke-linecap: round; filter: drop-shadow(0 0 6px rgba(111, 243, 166, .7)); animation: ring-in 1s ease-out; }
+.ring-fg.loss { stroke: var(--d-loss); filter: drop-shadow(0 0 6px rgba(232, 87, 159, .6)); }
+@keyframes ring-in { from { stroke-dasharray: 0 400; } }
+.ring-txt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.ring-txt b { font-size: 24px; }
+.ring-txt span { color: var(--d-mut); font-size: 11px; }
+.hero-main { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+.hero-lbl, .hero-sub { color: var(--d-mut); font-size: 14px; }
+.hero-num { color: var(--d-ink); font-size: clamp(30px, 8vw, 46px); line-height: 1.1; text-shadow: 0 0 22px rgba(111, 243, 166, .45); }
+.hero-num.loss { text-shadow: 0 0 22px rgba(232, 87, 159, .45); }
+
+/* مؤشرات الشهر */
 .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-@media (min-width: 900px) { .kpis { grid-template-columns: repeat(4, 1fr); } }
-.kpi { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid #e3eaf0; border-radius: 12px; background: #f7fafc; }
-.kpi span { color: #5b6b78; font-size: 14px; }
-.kpi b { font-size: 24px; line-height: 1.1; color: #191919; font-variant-numeric: tabular-nums; }
-.kpi small { color: #7a8894; font-size: 13px; }
-.kpi.neg b { color: #b42318; }
-.kpi.net { border-color: #1d6247; background: #1d6247; } .kpi.net span, .kpi.net small { color: #cdeedd; } .kpi.net b { color: #fff; }
-.kpi.loss { border-color: #b42318; background: #b42318; } .kpi.loss span, .kpi.loss small { color: #fde2df; }
+.kpis .kpi:first-child { grid-column: 1 / -1; }
+@media (min-width: 900px) { .kpis { grid-template-columns: repeat(3, 1fr); } .kpis .kpi:first-child { grid-column: auto; } }
+.kpi { display: flex; flex-direction: column; gap: 4px; padding: 14px; border: 1px solid var(--d-line); border-radius: 14px; background: rgba(255, 255, 255, .025); }
+.kpi span { color: var(--d-mut); font-size: 14px; }
+.kpi b { color: var(--d-ink); font-size: 23px; line-height: 1.15; }
+.kpi small { color: var(--d-mut); font-size: 13px; }
+.meter { display: block; height: 6px; margin-top: 4px; border-radius: 999px; background: rgba(255, 255, 255, .07); }
+.meter i { display: block; width: var(--w); height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--d-glow), var(--d-green)); box-shadow: 0 0 10px rgba(111, 243, 166, .5); }
 
-/* أعمدة صافي الربح: الموجب فوق خط الصفر والسالب تحته */
-.vbars { display: flex; align-items: stretch; gap: 10px; min-height: 220px; overflow-x: auto; padding-top: 4px; }
-.vbar { position: relative; display: flex; flex: 1 0 64px; max-width: 120px; flex-direction: column; align-items: stretch; gap: 6px; padding: 4px; border: 0; border-radius: 10px; background: none; color: #191919; cursor: pointer; }
-.vbar.on { background: #eef4f9; }
-.vbar-val { font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
-.vbar-track { position: relative; flex: 1; min-height: 150px; border-bottom: 1.5px solid #8a99a6; }
-.vbar-track i { position: absolute; right: 22%; left: 22%; bottom: 0; height: var(--h); min-height: 2px; border-radius: 4px 4px 0 0; background: #257de0; }
-.vbar-track i.neg { background: #ec4647; }
-/* فيه شهر بخسارة: خط الصفر في النص، الربح فوقه والخسارة تحته */
-.has-neg .vbar-track { border-bottom: 0; background: linear-gradient(#8a99a6, #8a99a6) center / 100% 1.5px no-repeat; }
+/* أعمدة صافي الربح: مضيئة، الربح فوق خط الصفر والخسارة تحته */
+.vbars { display: flex; align-items: stretch; gap: 12px; min-height: 240px; overflow-x: auto; padding: 4px 2px 0; background: repeating-linear-gradient(0deg, transparent 0 39px, rgba(255, 255, 255, .04) 39px 40px); }
+.vbar { position: relative; display: flex; flex: 1 0 70px; max-width: 130px; flex-direction: column; align-items: stretch; gap: 8px; padding: 6px 4px; border: 0; border-radius: 12px; background: none; color: var(--d-ink); cursor: pointer; }
+.vbar.on { background: rgba(31, 180, 90, .1); box-shadow: inset 0 0 0 1px rgba(31, 180, 90, .35); }
+.vbar-val { font-size: 13px; text-align: center; }
+.vbar-track { position: relative; flex: 1; min-height: 160px; border-bottom: 1px solid rgba(255, 255, 255, .25); }
+.vbar-track i { position: absolute; right: 24%; left: 24%; bottom: 0; height: var(--h); min-height: 2px; border-radius: 6px 6px 0 0; background: linear-gradient(0deg, rgba(31, 180, 90, .25), var(--d-green) 45%, var(--d-glow)); box-shadow: 0 0 18px rgba(31, 180, 90, .55); transform-origin: bottom; animation: bar-up .7s cubic-bezier(.2, .8, .3, 1); }
+.vbar-track i.neg { background: linear-gradient(180deg, rgba(232, 87, 159, .25), var(--d-loss) 45%, #ff9ccb); box-shadow: 0 0 18px rgba(232, 87, 159, .5); }
+.has-neg .vbar-track { border-bottom: 0; background: linear-gradient(rgba(255, 255, 255, .25), rgba(255, 255, 255, .25)) center / 100% 1px no-repeat; }
 .has-neg .vbar-track i { bottom: 50%; height: calc(var(--h) / 2); }
-.has-neg .vbar-track i.neg { top: 50%; bottom: auto; border-radius: 0 0 4px 4px; }
-.vbar-lbl { font-size: 13px; color: #5b6b78; text-align: center; }
-.vbar:hover::after, .vbar:focus-visible::after { content: attr(data-tip); position: absolute; top: 30px; left: 50%; z-index: 5; padding: 8px 10px; border-radius: 8px; background: #191919; color: #fff; font-size: 13px; line-height: 1.5; white-space: pre; text-align: start; transform: translateX(-50%); pointer-events: none; }
-.vbar:focus-visible { outline: 2px solid #257de0; }
+.has-neg .vbar-track i.neg { top: 50%; bottom: auto; border-radius: 0 0 6px 6px; background: linear-gradient(0deg, rgba(232, 87, 159, .25), var(--d-loss) 45%, #ff9ccb); transform-origin: top; }
+@keyframes bar-up { from { transform: scaleY(0); } }
+.vbar-lbl { color: var(--d-mut); font-size: 13px; text-align: center; }
+.vbar:hover::after, .vbar:focus-visible::after { content: attr(data-tip); position: absolute; top: 30px; left: 50%; z-index: 5; padding: 8px 12px; border: 1px solid var(--d-line); border-radius: 10px; background: #04100a; color: var(--d-ink); font-size: 13px; line-height: 1.6; white-space: pre; text-align: start; transform: translateX(-50%); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); pointer-events: none; }
+.vbar:focus-visible { outline: 2px solid var(--d-glow); }
 
-/* توزيع المصروفات: أعمدة أفقية من الأكبر للأصغر */
-.hbar { display: grid; grid-template-columns: minmax(90px, 32%) 1fr auto; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid #eef2f5; }
+/* توزيع المصروفات: أعمدة أفقية مضيئة من الأكبر للأصغر */
+.hbar { display: grid; grid-template-columns: minmax(84px, 30%) 1fr auto auto; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .05); }
 .hbar:first-of-type { border-top: 0; }
 .hbar-lbl { font-size: 15px; }
-.hbar-track { height: 14px; border-radius: 4px; background: #eef2f5; }
-.hbar-track i { display: block; width: var(--w); height: 100%; border-radius: 4px; background: #257de0; }
-.hbar b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.hbar-track { height: 10px; border-radius: 999px; background: rgba(255, 255, 255, .06); }
+.hbar-track i { position: relative; display: block; width: var(--w); height: 100%; border-radius: 999px; background: linear-gradient(270deg, rgba(31, 180, 90, .35), var(--d-green) 60%, var(--d-glow)); box-shadow: 0 0 12px rgba(31, 180, 90, .5); transform-origin: right; animation: bar-grow .8s cubic-bezier(.2, .8, .3, 1); }
+.hbar-track i::after { content: ""; position: absolute; left: -3px; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: #eafff2; box-shadow: 0 0 10px var(--d-glow); transform: translateY(-50%); }
+@keyframes bar-grow { from { transform: scaleX(0); } }
+.hbar b { font-size: 15px; }
+.hbar small { min-width: 48px; color: var(--d-mut); font-size: 13px; text-align: left; }
 
 .dash-table-wrap { overflow-x: auto; }
-.dash-table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
-.dash-table th { padding: 8px 6px; border-bottom: 1.5px solid #d5dee6; color: #5b6b78; font-weight: 600; text-align: start; }
-.dash-table td { padding: 9px 6px; border-bottom: 1px solid #eef2f5; white-space: nowrap; }
-.dash-table tr.on td { background: #eef4f9; }
-.dash-table td.loss { color: #b42318; }
+.dash-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.dash-table th { padding: 8px 6px; border-bottom: 1px solid var(--d-line); color: var(--d-mut); font-weight: 600; text-align: start; }
+.dash-table td { padding: 10px 6px; border-bottom: 1px solid rgba(255, 255, 255, .05); white-space: nowrap; }
+.dash-table tr.on td { background: rgba(31, 180, 90, .1); }
+.dash-table td.gain { color: #7cf0ad; }
+.dash-table td.loss { color: #ff9ccb; }
+/* كل الأشهر خسارة: خط الصفر فوق والأعمدة تنزل منه */
+.all-neg .vbar-track { border-bottom: 0; border-top: 1px solid rgba(255, 255, 255, .25); background: none; }
+.all-neg .vbar-track i.neg { top: 0; bottom: auto; height: var(--h); }
+
+/* الشريط العلوي والتبويبات داكنة مع لوحة الأرباح */
+#app.dash-mode, #app.dash-mode #brand-header, #app.dash-mode #tabs { background: #07130d; border-color: rgba(95, 230, 150, .16); }
+#app.dash-mode .brand-home { border-color: rgba(95, 230, 150, .25); background: #0f2219; }
+#app.dash-mode .brand-home-name { color: #e6fff0; }
+#app.dash-mode .header-context strong, #app.dash-mode .header-context span, #app.dash-mode .header-session { color: #8fb8a2; }
+#app.dash-mode #tabs button { color: #8fb8a2; }
