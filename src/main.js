@@ -83,7 +83,6 @@ const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'
 
 // الشاشة الرئيسية: جارد شمس، وكل قسم في TABS كوكب يدور حولها.
 // قسم جديد في TABS = كوكب جديد تلقائياً (الزوايا تتوزع بالتساوي فما يتصادمون).
-const PLANET_HUES = [158, 42, 205, 280, 28, 120, 330, 190];
 function viewHome() {
   const n = TABS.length;
   const rings = n > 4 ? 3 : 2;
@@ -97,9 +96,9 @@ function viewHome() {
         ${orbits.map((r) => `<i class="orbit-ring" style="--r:${r}%"></i>`).join('')}
         <div class="sun" aria-label="جارد"><span class="sun-name">جارد</span><span class="sun-tag">إدارة المخزون</span></div>
         ${TABS.map(([key, icon, label], i) => `
-          <div class="orbit" style="--a:${Math.round((360 / n) * i)}deg">
+          <div class="orbit" style="--a:${Math.round((360 / n) * i)}deg;--r:${radius(i % rings)}%">
             <div class="planet-pos" style="--r:${radius(i % rings)}%">
-              <button class="planet" data-tab="${key}" style="--h:${PLANET_HUES[i % PLANET_HUES.length]}" aria-label="${label}">
+              <button class="planet" data-tab="${key}" aria-label="${label}">
                 <span class="planet-icon" aria-hidden="true">${icon}</span><span class="planet-label">${label}</span>
               </button>
             </div>
