@@ -9,11 +9,13 @@ import { parseInvoiceOcr } from './ocr.js';
 import { startScanner, stopScanner, isNative, hasWebCamera, webCameraOn } from './scanner.js';
 import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64, exportMonthlyReport, PAYMENT_GROUPS } from './io.js';
 import { landedCosts } from './landed.js';
+import { debtTotal, debtStatus, DEBT_LABEL } from './debts.js';
+import logoUrl from './logo.png';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources } from './accounting.js';
 
 /* ================= الحالة ================= */
-const S = { items: [], docs: [], meta: {}, queue: [], accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
+const S = { items: [], docs: [], meta: {}, queue: [], debts: [], openDebt: null, accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
 let itemMap = new Map();
 let numIndex = new Map();
 let scan = null;
@@ -39,7 +41,7 @@ function buildIndex() {
 let saveT;
 function save(now) {
   clearTimeout(saveT);
-  const go = () => dbSet('state', { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting });
+  const go = () => dbSet('state', { items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts });
   if (now) go();
   else saveT = setTimeout(go, 200);
 }
@@ -76,7 +78,7 @@ function invItemByCode(code) {
 }
 
 /* ================= الواجهة العامة ================= */
-const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['accounting', '📊', 'المحاسبة'], ['settings', '⚙️', 'الإعدادات']];
+const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['accounting', '📊', 'المحاسبة'], ['debts', '💳', 'الديون'], ['settings', '⚙️', 'الإعدادات']];
 
 // الشاشة الرئيسية: جارد شمس، وكل قسم في TABS كوكب يدور حولها.
 // قسم جديد في TABS = كوكب جديد تلقائياً (الزوايا تتوزع بالتساوي فما يتصادمون).
@@ -203,6 +205,7 @@ function render() {
   else if (S.tab === 'invoices') (S.openDoc ? viewDoc() : viewDocs('invoice'));
   else if (S.tab === 'labels') viewLabels();
   else if (S.tab === 'accounting') viewAccounting();
+  else if (S.tab === 'debts') viewDebts();
   else viewSettings();
 }
 
@@ -434,6 +437,108 @@ function renderCostTable(d) {
       <tbody>${r.rows.map((x) => `<tr><td>${esc(x.name || x.code)}<small>${esc(x.code)}</small></td><td>${x.need}</td><td>${Number(x.price) > 0 ? sar(x.price) : '—'}</td><td><b>${sar(x.unit)}</b></td></tr>`).join('')}</tbody>
     </table></div>
     <small class="hint">${r.byValue ? 'المصاريف موزعة حسب قيمة كل صنف.' : 'ما فيه أسعار، فالمصاريف موزعة حسب الكمية.'}</small>`;
+}
+
+/* ================= محصّل الديون ================= */
+const debtById = (id) => S.debts.find((d) => d.id === id);
+const orgName = () => S.meta.orgName || 'BHP';
+const skuName = (sku) => {
+  const c = normSku(sku);
+  if (!c) return '';
+  const p = (S.accounting.catalog || []).find((x) => normSku(x.sku) === c);
+  return p ? p.name : (invItemByCode(c) || {}).name || '';
+};
+
+function viewDebts() {
+  const d = S.openDebt && debtById(S.openDebt);
+  if (d) return viewDebt(d);
+  const list = [...S.debts].sort((a, b) => (a.done - b.done) || b.created - a.created);
+  const unpaid = S.debts.filter((x) => !x.done).reduce((a, x) => a + debtTotal(x), 0);
+  $('#view').innerHTML = `
+    <h1>محصّل الديون</h1>
+    <div class="hint">فواتير للمنتجات اللي انأخذت وتنسدد لاحقاً.</div>
+    <label class="debt-org">اسم المؤسسة في الفاتورة<input id="debt_org" value="${esc(orgName())}"></label>
+    <button class="big green" data-act="new-debt">＋ فاتورة دين جديدة</button>
+    <div class="stats">المتبقي على العملاء: ${sar(unpaid)} ر.س</div>
+    ${list.map((x) => {
+      const st = debtStatus(x);
+      return `<div class="card" data-id="${x.id}"><div class="info" data-act="open-debt"><b>${esc(x.customer || 'بدون اسم')}</b><br><small>${esc(x.no)} • ${sar(debtTotal(x))} ر.س${x.due ? ' • يستحق ' + esc(x.due) : ''}</small></div><span class="chip debt-${st}">${DEBT_LABEL[st]}</span><button class="x" data-act="del-debt" aria-label="حذف">✕</button></div>`;
+    }).join('') || '<div class="hint">ما فيه فواتير ديون بعد.</div>'}`;
+}
+
+function viewDebt(d) {
+  $('#view').innerHTML = `
+    <button class="back" data-act="back-debts">← رجوع</button>
+    <h1>فاتورة دين ${esc(d.no)}</h1>
+    <div class="debt-form sec">
+      <label>اسم العميل<input data-f="customer" value="${esc(d.customer)}"></label>
+      <h4>المنتجات</h4>
+      ${d.lines.map((l, k) => `<div class="debt-line" data-l="${k}">
+        <label class="dl-name">المنتج<input data-lf="name" value="${esc(l.name)}"></label>
+        <label>SKU<input data-lf="sku" value="${esc(l.sku)}" dir="ltr"></label>
+        <label>الكمية<input data-lf="qty" type="number" min="0" inputmode="decimal" value="${esc(l.qty)}"></label>
+        <label>السعر<input data-lf="price" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(l.price)}"></label>
+        <button class="ghost" data-act="debt-line-del" aria-label="حذف المنتج">✕</button>
+      </div>`).join('')}
+      <button class="ghost" data-act="debt-line-add">＋ إضافة منتج</button>
+      <div class="debt-total">الإجمالي: <b id="debtTotal">${sar(debtTotal(d))}</b> ر.س</div>
+      <h4>مدة السداد</h4>
+      <label class="check"><input type="checkbox" data-f="open" ${d.due ? '' : 'checked'}> مفتوحة بدون موعد</label>
+      <label>تاريخ الاستحقاق<input type="date" data-f="due" value="${esc(d.due)}" ${d.due ? '' : 'disabled'}></label>
+      <label class="check done"><input type="checkbox" data-f="done" ${d.done ? 'checked' : ''}> تم السداد (أُنجزت الفاتورة)</label>
+    </div>
+    <button class="big green" data-act="debt-pdf">📄 إصدار الفاتورة PDF</button>`;
+}
+
+function debtInput(e) {
+  const d = debtById(S.openDebt);
+  if (!d) return;
+  const t = e.target, f = t.dataset.f, row = t.closest('.debt-line');
+  if (row) {
+    const l = d.lines[+row.dataset.l], lf = t.dataset.lf;
+    l[lf] = t.value;
+    // اسم المنتج يتعبى من الـ SKU لو موجود في الكتالوج أو الجرد، إلا لو كتبته بنفسك
+    if (lf === 'sku' && (!l.name || l.auto)) { l.name = skuName(t.value); l.auto = !!l.name; row.querySelector('[data-lf="name"]').value = l.name; }
+    if (lf === 'name') l.auto = false;
+  } else if (f === 'customer') d.customer = t.value;
+  else if (f === 'open') { const due = $('[data-f="due"]'); due.disabled = t.checked; d.due = t.checked ? '' : due.value; }
+  else if (f === 'due') d.due = t.value;
+  else if (f === 'done') d.done = t.checked;
+  $('#debtTotal').textContent = sar(debtTotal(d));
+  save();
+}
+
+async function debtPdf(d) {
+  busy('جاري إصدار الفاتورة…');
+  try {
+    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')]);
+    const st = debtStatus(d);
+    const el = document.createElement('div');
+    el.className = 'debt-print';
+    el.innerHTML = `
+      <header><img src="${logoUrl}" alt=""><div><b>${esc(orgName())}</b><span>فاتورة آجلة</span></div></header>
+      <div class="dp-meta">
+        <span>رقم الفاتورة: <b>${esc(d.no)}</b></span><span>التاريخ: <b dir="ltr">${new Date(d.created).toLocaleDateString('en-CA')}</b></span>
+        <span>العميل: <b>${esc(d.customer || '—')}</b></span><span>مدة السداد: <b>${d.due ? 'حتى' : 'مفتوحة'}</b> ${d.due ? `<b dir="ltr">${esc(d.due)}</b>` : ''}</span>
+        <span>الحالة: <b class="dp-${st}">${st === 'paid' ? 'تم السداد' : 'غير مسددة'}</b></span>
+      </div>
+      <table><thead><tr><th>#</th><th>المنتج</th><th>SKU</th><th>الكمية</th><th>السعر</th><th>المجموع</th></tr></thead>
+      <tbody>${d.lines.map((l, k) => `<tr><td>${k + 1}</td><td>${esc(l.name)}</td><td dir="ltr">${esc(l.sku)}</td><td>${Number(l.qty) || 0}</td><td>${sar(Number(l.price) || 0)}</td><td>${sar((Number(l.qty) || 0) * (Number(l.price) || 0))}</td></tr>`).join('')}</tbody></table>
+      <div class="dp-total">الإجمالي: <b>${sar(debtTotal(d))} ر.س</b></div>
+      <div class="dp-sign"><span>توقيع العميل</span><span>توقيع ${esc(orgName())}</span></div>`;
+    document.body.appendChild(el);
+    await el.querySelector('img').decode().catch(() => {});
+    const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#ffffff' });
+    el.remove();
+    const h = (canvas.height * 210) / canvas.width;
+    const pdf = new jsPDF({ unit: 'mm', format: [210, Math.max(297, h)] }); // فاتورة طويلة = صفحة أطول بدل ما ينقص منها شي
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, h);
+    busy();
+    await saveAndShare(`invoice-${d.no}.pdf`, pdf.output('datauristring').split(',')[1], 'فاتورة ' + d.no);
+  } catch (e) {
+    busy();
+    alert('ما قدرت أصدر الفاتورة: ' + (e && e.message ? e.message : e));
+  }
 }
 
 function editLine(d, i) {
@@ -1034,7 +1139,7 @@ document.addEventListener('click', async (e) => {
   const tabBtn = e.target.closest('[data-tab]');
   if (tabBtn) {
     const tab = tabBtn.dataset.tab;
-    const go = () => navigate(() => { S.tab = tab; S.openDoc = null; });
+    const go = () => navigate(() => { S.tab = tab; S.openDoc = null; S.openDebt = null; });
     if (tabBtn.classList.contains('planet') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       tabBtn.classList.add('launch');
       setTimeout(go, 280);
@@ -1080,6 +1185,17 @@ document.addEventListener('click', async (e) => {
     case 'line-dec': if (doc && li !== null && doc.lines[li].got > 0) { doc.lines[li].got--; save(); viewDoc(); } break;
     case 'lc-add': if (doc) { docCost(doc).extras.push({ name: el.dataset.name === 'أخرى' ? '' : el.dataset.name, amount: '' }); S.costOpen = true; save(true); viewDoc(); const a = document.querySelectorAll('.cost-x .lc-amt'); if (a.length) a[a.length - 1].focus(); } break;
     case 'lc-del': if (doc) { docCost(doc).extras.splice(+el.closest('.cost-x').dataset.x, 1); save(true); viewDoc(); } break;
+    case 'new-debt': {
+      S.meta.debtSeq = (S.meta.debtSeq || 0) + 1;
+      const d = { id: uid(), no: 'D-' + String(S.meta.debtSeq).padStart(4, '0'), customer: '', lines: [{ sku: '', name: '', qty: 1, price: '' }], due: '', done: false, created: Date.now() };
+      S.debts.unshift(d); save(true); navigate(() => { S.openDebt = d.id; }); break;
+    }
+    case 'open-debt': navigate(() => { S.openDebt = el.closest('[data-id]').dataset.id; }); break;
+    case 'back-debts': navigate(() => { S.openDebt = null; }); break;
+    case 'del-debt': if (confirm('حذف فاتورة الدين؟')) { S.debts = S.debts.filter((x) => x.id !== el.closest('[data-id]').dataset.id); save(true); viewDebts(); } break;
+    case 'debt-line-add': { const d = debtById(S.openDebt); d.lines.push({ sku: '', name: '', qty: 1, price: '' }); save(true); viewDebts(); const f = document.querySelectorAll('.debt-line [data-lf="sku"]'); f[f.length - 1].focus(); break; }
+    case 'debt-line-del': { const d = debtById(S.openDebt); d.lines.splice(+el.closest('.debt-line').dataset.l, 1); save(true); viewDebts(); break; }
+    case 'debt-pdf': debtPdf(debtById(S.openDebt)); break;
     case 'reset-doc': if (doc && confirm('تصفير المسح لهذا الملف؟')) { doc.lines.forEach((l) => (l.got = 0)); save(true); viewDoc(); } break;
     case 'q-add': {
       const it = itemMap.get(rowSku);
@@ -1144,6 +1260,8 @@ document.addEventListener('click', async (e) => {
 });
 
 document.addEventListener('input', (e) => {
+  if (e.target.closest('.debt-form')) return debtInput(e);
+  if (e.target.id === 'debt_org') { S.meta.orgName = e.target.value.trim(); save(); return; }
   if (e.target.closest('.cost')) {
     const d = docById(S.openDoc);
     if (!d) return;
@@ -1166,6 +1284,7 @@ try {
     const ms = document.querySelectorAll('.modal');
     if (ms.length) { ms[ms.length - 1].remove(); return; }
     if (S.openDoc) { navigate(() => { S.openDoc = null; }); return; }
+    if (S.openDebt) { navigate(() => { S.openDebt = null; }); return; }
     if (S.tab !== 'home') { navigate(() => { S.tab = 'home'; }); return; }
     CapApp.exitApp();
   });
@@ -1175,7 +1294,7 @@ try {
   try {
     const st = await dbGet('state');
     if (st) {
-      S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || [];
+      S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.debts = st.debts || [];
       S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
       const catalog = S.accounting.catalog || [];
       const oldOrders = S.accounting.orders || [];
