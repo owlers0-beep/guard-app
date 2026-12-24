@@ -1,6 +1,6 @@
 // الاتصال بـ Firebase: الدخول بالإيميل، ونقل مستندات المزامنة. يتحمّل فقط لما تُستخدم المزامنة.
 import { initializeApp } from 'firebase/app';
-import { initializeAuth, indexedDBLocalPersistence, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
+import { initializeAuth, indexedDBLocalPersistence, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
 import { getFirestore, connectFirestoreEmulator, collection, doc, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore';
 
 // هذي القيم تعريف للمشروع وليست أسراراً: الحماية من قواعد Firestore وتسجيل الدخول
@@ -21,6 +21,8 @@ if (import.meta.env.VITE_FIREBASE_EMULATOR) { // للاختبار المحلي �
 
 export const onUser = (cb) => onAuthStateChanged(auth, cb);
 export const login = (email, password) => signInWithEmailAndPassword(auth, email, password);
+// التسجيل مفتوح: الحساب الجديد يدخل مباشرة. القفل من Firebase: Authentication > Settings > User actions
+export const signup = (email, password) => createUserWithEmailAndPassword(auth, email, password);
 export const logout = () => signOut(auth);
 export const resetPassword = (email) => sendPasswordResetEmail(auth, email);
 
@@ -48,6 +50,9 @@ export function errorText(e) {
   const c = (e && e.code) || '';
   if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return 'الإيميل أو كلمة المرور غلط';
   if (c === 'auth/invalid-email') return 'الإيميل مكتوب غلط';
+  if (c === 'auth/email-already-in-use') return 'هذا الإيميل عنده حساب، سجّل دخولك بدل ما تنشئ حساب جديد';
+  if (/weak-password|password-does-not-meet/.test(c)) return 'كلمة المرور ضعيفة، اكتب 8 أحرف أو أكثر';
+  if (/admin-restricted-operation|operation-not-allowed/.test(c)) return 'إنشاء الحسابات مقفول حالياً';
   if (c === 'auth/too-many-requests') return 'محاولات كثيرة، انتظر شوي وجرّب مرة ثانية';
   if (/network-request-failed|unavailable/.test(c)) return 'ما فيه اتصال بالإنترنت';
   if (c === 'permission-denied') return 'السحابة رفضت الوصول، راجع قواعد Firestore';
