@@ -317,7 +317,8 @@ export function sallaPaymentMethod(value) {
 }
 
 function sallaDate(raw) {
-  const m = raw.match(/(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})/i);
+  // في بعض الفواتير ينكتب عنوان عربي بين الشهر والسنة، فناخذ أول سنة بعد الشهر
+  const m = raw.match(/(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+(\d{1,2})\s+([A-Za-z]+)[^]{0,160}?\b(20\d\d)\b/i);
   const month = m ? MONTHS.indexOf(m[2].toLowerCase()) + 1 : 0;
   return month ? `${m[3]}-${String(month).padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
 }

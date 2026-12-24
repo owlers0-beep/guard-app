@@ -12,6 +12,7 @@ import { landedCosts } from './landed.js';
 import { startPlexus } from './plexus.js';
 import { debtTotal, debtStatus, DEBT_LABEL } from './debts.js';
 import { EXP_CATS, needsImage, groupByMonth } from './expenses.js';
+import { monthlySummary } from './summary.js';
 import logoUrl from './logo.png';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources } from './accounting.js';
@@ -95,7 +96,7 @@ function viewHome() {
       <div class="sky-facts" aria-hidden="true"></div>
       <div class="solar">
         ${orbits.map((r) => `<i class="orbit-ring" style="--r:${r}%"></i>`).join('')}
-        <div class="sun" aria-label="جارد"><span class="sun-name">جارد</span><span class="sun-tag">إدارة المخزون</span></div>
+        <button class="sun" data-tab="summary" aria-label="جارد: ملخص الأرباح الشهري"><span class="sun-name">جارد</span><span class="sun-tag">الأرباح الشهرية</span></button>
         ${TABS.map(([key, icon, label], i) => `
           <div class="orbit" style="--a:${Math.round((360 / n) * i)}deg;--r:${radius(i % rings)}%">
             <div class="planet-pos" style="--r:${radius(i % rings)}%">
@@ -209,6 +210,7 @@ function render() {
   else if (S.tab === 'accounting') viewAccounting();
   else if (S.tab === 'debts') viewDebts();
   else if (S.tab === 'expenses') viewExpenses();
+  else if (S.tab === 'summary') viewSummary();
   else viewSettings();
 }
 
@@ -583,6 +585,23 @@ function savedProducts() {
   for (const p of S.accounting.catalog || []) out.set(normSku(p.sku), { sku: p.sku, name: p.name, cost: p.cost });
   for (const i of S.items) { const k = normSku(i.sku); if (!out.has(k)) out.set(k, { sku: i.sku, name: i.name, cost: null }); }
   return [...out.values()];
+}
+
+function viewSummary() {
+  const months = monthlySummary(accountingOrders(), S.expenses);
+  const card = (label, v, cls = '') => `<div class="sum-card ${cls}"><span>${label}</span><b>${sar(v)}</b></div>`;
+  $('#view').innerHTML = `
+    <h1>الأرباح الشهرية</h1>
+    <div class="hint">صافي الربح = ربح المبيعات (من المحاسبة) − كل المصروفات المسجلة في الشهر.</div>
+    ${months.map((g) => `<section class="sec sum-month">
+      <div class="exp-head"><b>${g.month ? esc(monthName(g.month)) : 'بدون تاريخ'}</b><span>${g.orders} طلب</span></div>
+      <div class="sum-grid">
+        ${card('إجمالي المبيعات', g.revenue)}${card('ربح المبيعات', g.profit)}
+        ${card('المصروفات', g.expenses, 'neg')}${card('صافي الربح', g.net, g.net < 0 ? 'net loss' : 'net')}
+      </div>
+      ${g.expenses ? `<div class="exp-cats">${Object.keys(EXP_CATS).filter((c) => g.byCat[c]).map((c) => `<span>${EXP_CATS[c]}: <b>${sar(g.byCat[c])}</b></span>`).join('')}</div>` : ''}
+      ${g.noCost ? `<div class="note">⚠️ ${g.noCost} طلب بدون تكلفة، فربحه مو داخل في الحساب. أضف تكلفة منتجاته في المحاسبة.</div>` : ''}
+    </section>`).join('') || '<div class="hint">ما فيه بيانات بعد. ارفع الفواتير في المحاسبة وسجّل المصروفات.</div>'}`;
 }
 
 function newExpense() {
