@@ -561,7 +561,7 @@ function viewExpenses() {
       ${g.items.map((e) => `<div class="exp-row" data-id="${e.id}">
         <div class="info"><b>${esc(e.cat === 'used' ? `${e.name} × ${e.qty}` : e.note || EXP_CATS[e.cat])}</b><small>${EXP_CATS[e.cat]}${e.invoiced ? ' • مفوترة' : ''} • <bdi dir="ltr">${esc(e.date)}</bdi>${e.sku ? ' • ' + esc(e.sku) : ''}</small></div>
         <span class="exp-amt">${sar(Number(e.amount) || 0)}</span>
-        ${e.hasImg ? '<button class="ghost" data-act="exp-img" aria-label="صورة الفاتورة">📷</button>' : ''}
+        ${e.hasImg ? `<button class="ghost" data-act="exp-img" aria-label="${e.cat === 'used' ? 'صورة المنتج' : 'صورة الفاتورة'}">📷</button>` : ''}
         <button class="x" data-act="exp-del" aria-label="حذف">✕</button>
       </div>`).join('')}
     </section>`).join('') || '<div class="hint">ما فيه مصروفات بعد.</div>'}`;
@@ -601,7 +601,7 @@ function newExpense() {
       <div id="x_res"></div>
       <div id="x_card"></div>
     </div>
-    <label class="x-img">صورة الفاتورة <span id="x_req"></span><input id="x_file" type="file" accept="image/*"></label>
+    <label class="x-img"><b id="x_imgt">صورة الفاتورة</b> <span id="x_req"></span><input id="x_file" type="file" accept="image/*"></label>
     <img id="x_prev" class="prev" hidden alt="">
     <div class="btns"><button class="big green" id="x_ok">حفظ</button><button class="ghost" data-act="close-modal">إلغاء</button></div>`);
   const sync = () => {
@@ -610,6 +610,7 @@ function newExpense() {
     $('.x-prod', m).hidden = e.cat !== 'used';
     $('.x-inv', m).hidden = e.cat !== 'purchases';
     e.invoiced = e.cat === 'purchases' && $('#x_inv', m).checked;
+    $('#x_imgt', m).textContent = e.cat === 'used' ? 'صورة المنتج' : 'صورة الفاتورة';
     $('#x_req', m).textContent = needsImage(e) ? '(إجبارية)' : '(اختيارية)';
   };
   const card = () => {
@@ -1331,8 +1332,8 @@ document.addEventListener('click', async (e) => {
     case 'debt-pdf': debtPdf(debtById(S.openDebt)); break;
     case 'exp-new': newExpense(); break;
     case 'exp-img': {
-      const im = await dbGet('img:' + el.closest('[data-id]').dataset.id);
-      modal(`<h3>صورة الفاتورة</h3>${im ? `<img class="prev" style="max-width:100%" src="${im}" alt="">` : '<div class="hint">الصورة غير متوفرة.</div>'}<div class="btns"><button class="ghost" data-act="close-modal">إغلاق</button></div>`);
+      const id = el.closest('[data-id]').dataset.id, im = await dbGet('img:' + id);
+      modal(`<h3>${(S.expenses.find((x) => x.id === id) || {}).cat === 'used' ? 'صورة المنتج' : 'صورة الفاتورة'}</h3>${im ? `<img class="prev" style="max-width:100%" src="${im}" alt="">` : '<div class="hint">الصورة غير متوفرة.</div>'}<div class="btns"><button class="ghost" data-act="close-modal">إغلاق</button></div>`);
       break;
     }
     case 'exp-del': {
