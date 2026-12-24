@@ -29,6 +29,16 @@ export async function dbSet(key, val) {
     tx.onerror = () => rej(tx.error);
   });
 }
+// عدة مفاتيح في عملية وحدة: يا تنحفظ كلها يا ولا وحدة
+export async function dbSetMany(entries) {
+  const db = await open();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    for (const [key, val] of entries) tx.objectStore(STORE).put(val, key);
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
 export async function dbDel(key) {
   const db = await open();
   return new Promise((res, rej) => {
