@@ -20,7 +20,7 @@ function loadLogo() {
 
 // تصميم الملصق: الشعار في الزاوية العليا، الباركود، الكود بحرفه تحته، ثم الاسم
 export async function drawLabel(sku, name) {
-  await document.fonts.load('48px Ajel').catch(() => {}); // الكانفس ما ينتظر الخط لحاله
+  await document.fonts.load('48px Elham').catch(() => {}); // الكانفس ما ينتظر الخط لحاله
   const logo = await loadLogo();
   const c = document.createElement('canvas');
   c.width = PX_W;
@@ -50,10 +50,10 @@ export async function drawLabel(sku, name) {
   g.textBaseline = 'top';
   g.direction = 'ltr';
   let fs = 72;
-  g.font = `bold ${fs}px Ajel, monospace`;
+  g.font = `bold ${fs}px Elham, monospace`;
   while (g.measureText(sku).width > PX_W - 100 && fs > 30) {
     fs -= 2;
-    g.font = `bold ${fs}px Ajel, monospace`;
+    g.font = `bold ${fs}px Elham, monospace`;
   }
   g.fillText(sku, PX_W / 2, 300);
 
@@ -61,10 +61,10 @@ export async function drawLabel(sku, name) {
   g.direction = 'rtl';
   let size = 48;
   const txt = String(name || '');
-  g.font = `${size}px Ajel, sans-serif`;
+  g.font = `${size}px Elham, sans-serif`;
   while (g.measureText(txt).width > PX_W - 90 && size > 32) {
     size -= 2;
-    g.font = `${size}px Ajel, sans-serif`;
+    g.font = `${size}px Elham, sans-serif`;
   }
   let out = txt;
   while (g.measureText(out).width > PX_W - 90 && out.length > 4) out = out.slice(0, -2).trimEnd();
