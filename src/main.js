@@ -197,6 +197,7 @@ function render() {
   if (S.tab !== 'home') clearInterval(skyTimer);
   const isHome = S.tab === 'home';
   $('#app').classList.toggle('home-mode', isHome);
+  $('#app').classList.toggle('dash-mode', S.tab === 'summary');
   const header = $('#brand-header');
   header.hidden = isHome;
   $('#tabs').hidden = isHome;
@@ -590,55 +591,72 @@ function savedProducts() {
 function viewSummary() {
   const all = monthlySummary(accountingOrders(), S.expenses);
   if (!all.length) {
-    $('#view').innerHTML = '<h1>الأرباح الشهرية</h1><div class="hint">ما فيه بيانات بعد. ارفع الفواتير في المحاسبة وسجّل المصروفات.</div>';
+    $('#view').innerHTML = '<div class="dash"><h1>الأرباح الشهرية</h1><div class="dash-empty">ما فيه بيانات بعد. ارفع الفواتير في المحاسبة وسجّل المصروفات.</div></div>';
     return;
   }
   const g = all.find((x) => x.month === S.sumMonth) || all[0];
   const label = (x) => (x.month ? monthName(x.month) : 'بدون تاريخ');
   const num = (v) => (v < 0 ? '−' : '') + sar(Math.abs(v));
   const money = (v) => `<bdi dir="ltr">${num(v)}</bdi>`; // الإشارة السالبة تبقى قبل الرقم
-  const kpi = (title, v, note, cls = '') => `<div class="kpi ${cls}"><span>${title}</span><b>${money(v)}</b><small>${note}</small></div>`;
+  const pct = (a, b) => (b ? (a / b) * 100 : 0);
+  const pctTxt = (v) => `<bdi dir="ltr">${v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%</bdi>`;
+  // حلقة نسبة مثل لوحات التحليل: الأخضر ربح والوردي خسارة
+  const ring = (p, loss) => {
+    const c = 2 * Math.PI * 52, f = Math.min(100, Math.abs(p)) / 100;
+    return `<svg viewBox="0 0 120 120" aria-hidden="true"><circle class="ring-bg" cx="60" cy="60" r="52"/><circle class="ring-fg${loss ? ' loss' : ''}" cx="60" cy="60" r="52" stroke-dasharray="${(f * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/></svg>`;
+  };
+  const margin = pct(g.net, g.revenue), profitMargin = pct(g.profit, g.revenue), expShare = pct(g.expenses, g.profit);
+  const meter = (p) => `<span class="meter"><i style="--w:${Math.max(0, Math.min(100, p)).toFixed(1)}%"></i></span>`;
   // الأقدم يمين والأحدث يسار، مثل اتجاه القراءة
   const series = all.filter((x) => x.month).slice().reverse();
   const max = Math.max(1, ...series.map((x) => Math.abs(x.net)));
-  const hasNeg = series.some((x) => x.net < 0);
+  const hasNeg = series.some((x) => x.net < 0), hasPos = series.some((x) => x.net > 0);
   const cats = Object.keys(EXP_CATS).filter((c) => g.byCat[c]).sort((a, b) => g.byCat[b] - g.byCat[a]);
   const catMax = Math.max(1, ...cats.map((c) => g.byCat[c]));
-  $('#view').innerHTML = `
-    <h1>الأرباح الشهرية</h1>
+  $('#view').innerHTML = `<div class="dash">
+    <div class="dash-top"><span class="dash-eyebrow">لوحة الأداء</span><h1>الأرباح الشهرية</h1></div>
     <div class="dash-months" role="tablist" aria-label="اختر الشهر">${all.map((x) => `<button role="tab" aria-selected="${x === g}" data-act="sum-month" data-m="${x.month}" class="${x === g ? 'on' : ''}">${esc(label(x))}</button>`).join('')}</div>
 
-    <section class="dash-sec">
-      <h2>ملخص ${esc(label(g))}</h2>
-      <div class="kpis">
-        ${kpi('إجمالي المبيعات', g.revenue, `${g.orders} طلب`)}
-        ${kpi('ربح المبيعات', g.profit, 'بعد تكلفة المنتجات')}
-        ${kpi('المصروفات', g.expenses, 'كل الأنواع', 'neg')}
-        ${kpi('صافي الربح', g.net, 'الربح − المصروفات', g.net < 0 ? 'net loss' : 'net')}
+    <section class="dash-sec dash-hero">
+      <div class="ring">${ring(margin, g.net < 0)}<div class="ring-txt"><b>${g.revenue ? pctTxt(margin) : '—'}</b><span>هامش صافي الربح</span></div></div>
+      <div class="hero-main">
+        <span class="hero-lbl">صافي الربح · ${esc(label(g))}</span>
+        <b class="hero-num${g.net < 0 ? ' loss' : ''}">${money(g.net)}</b>
+        <span class="hero-sub">ر.س · ربح المبيعات − المصروفات</span>
       </div>
-      ${g.noCost ? `<div class="note">⚠️ ${g.noCost} طلب بدون تكلفة، فربحه مو داخل في الحساب. أضف تكلفة منتجاته في المحاسبة.</div>` : ''}
+    </section>
+
+    <section class="dash-sec">
+      <h2>مؤشرات الشهر</h2>
+      <div class="kpis">
+        <div class="kpi"><span>إجمالي المبيعات</span><b>${money(g.revenue)}</b><small>${g.orders} طلب</small></div>
+        <div class="kpi"><span>ربح المبيعات</span><b>${money(g.profit)}</b><small>هامش ${pctTxt(profitMargin)}</small>${meter(profitMargin)}</div>
+        <div class="kpi"><span>المصروفات</span><b>${money(g.expenses)}</b><small>${g.profit ? `${pctTxt(expShare)} من الربح` : 'كل الأنواع'}</small>${meter(expShare)}</div>
+      </div>
+      ${g.noCost ? `<div class="dash-note">⚠️ ${g.noCost} طلب بدون تكلفة، فربحه مو داخل في الحساب. أضف تكلفة منتجاته في المحاسبة.</div>` : ''}
     </section>
 
     <section class="dash-sec">
       <h2>صافي الربح لكل شهر</h2>
-      ${series.length ? `<div class="vbars${hasNeg ? ' has-neg' : ''}">${series.map((x) => `<button class="vbar${x === g ? ' on' : ''}" data-act="sum-month" data-m="${x.month}" aria-label="${esc(label(x))}: صافي الربح ${num(x.net)} ر.س" data-tip="${esc(label(x))}&#10;المبيعات ${sar(x.revenue)}&#10;الربح ${sar(x.profit)}&#10;المصروفات ${sar(x.expenses)}&#10;الصافي ${num(x.net)}">
+      ${series.length ? `<div class="vbars${hasNeg ? (hasPos ? ' has-neg' : ' all-neg') : ''}">${series.map((x) => `<button class="vbar${x === g ? ' on' : ''}" data-act="sum-month" data-m="${x.month}" aria-label="${esc(label(x))}: صافي الربح ${num(x.net)} ر.س" data-tip="${esc(label(x))}&#10;المبيعات ${sar(x.revenue)}&#10;الربح ${sar(x.profit)}&#10;المصروفات ${sar(x.expenses)}&#10;الصافي ${num(x.net)}">
         <span class="vbar-val">${money(x.net)}</span>
         <span class="vbar-track"><i class="${x.net < 0 ? 'neg' : ''}" style="--h:${Math.round((Math.abs(x.net) / max) * 100)}%"></i></span>
-        <span class="vbar-lbl">${esc(label(x))}</span></button>`).join('')}</div>` : '<div class="hint">ما فيه أشهر بتاريخ.</div>'}
+        <span class="vbar-lbl">${esc(label(x))}</span></button>`).join('')}</div>` : '<div class="dash-empty">ما فيه أشهر بتاريخ.</div>'}
     </section>
 
     <section class="dash-sec">
       <h2>توزيع مصروفات ${esc(label(g))}</h2>
-      ${cats.length ? cats.map((c) => `<div class="hbar" title="${EXP_CATS[c]}: ${sar(g.byCat[c])} ر.س"><span class="hbar-lbl">${EXP_CATS[c]}</span><span class="hbar-track"><i style="--w:${Math.round((g.byCat[c] / catMax) * 100)}%"></i></span><b>${sar(g.byCat[c])}</b></div>`).join('') : '<div class="hint">ما فيه مصروفات مسجلة في هذا الشهر.</div>'}
+      ${cats.length ? cats.map((c) => `<div class="hbar" title="${EXP_CATS[c]}: ${sar(g.byCat[c])} ر.س"><span class="hbar-lbl">${EXP_CATS[c]}</span><span class="hbar-track"><i style="--w:${Math.round((g.byCat[c] / catMax) * 100)}%"></i></span><b>${money(g.byCat[c])}</b><small>${pctTxt(pct(g.byCat[c], g.expenses))}</small></div>`).join('') : '<div class="dash-empty">ما فيه مصروفات مسجلة في هذا الشهر.</div>'}
     </section>
 
     <section class="dash-sec">
       <h2>كل الأشهر</h2>
       <div class="dash-table-wrap"><table class="dash-table">
         <thead><tr><th>الشهر</th><th>المبيعات</th><th>الربح</th><th>المصروفات</th><th>الصافي</th></tr></thead>
-        <tbody>${all.map((x) => `<tr class="${x === g ? 'on' : ''}"><td>${esc(label(x))}</td><td>${sar(x.revenue)}</td><td>${sar(x.profit)}</td><td>${sar(x.expenses)}</td><td class="${x.net < 0 ? 'loss' : ''}">${money(x.net)}</td></tr>`).join('')}</tbody>
+        <tbody>${all.map((x) => `<tr class="${x === g ? 'on' : ''}"><td>${esc(label(x))}</td><td>${money(x.revenue)}</td><td>${money(x.profit)}</td><td>${money(x.expenses)}</td><td class="${x.net < 0 ? 'loss' : 'gain'}">${money(x.net)}</td></tr>`).join('')}</tbody>
       </table></div>
-    </section>`;
+    </section>
+  </div>`;
 }
 
 function newExpense() {
