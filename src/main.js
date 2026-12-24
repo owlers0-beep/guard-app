@@ -534,7 +534,9 @@ async function debtPdf(d) {
     const pdf = new jsPDF({ unit: 'mm', format: [210, Math.max(297, h)] }); // فاتورة طويلة = صفحة أطول بدل ما ينقص منها شي
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, h);
     busy();
-    await saveAndShare(`invoice-${d.no}.pdf`, pdf.output('datauristring').split(',')[1], 'فاتورة ' + d.no);
+    // حروف ممنوعة في أسماء الملفات تنشال؛ بدون اسم عميل ناخذ رقم الفاتورة
+    const file = (d.customer || '').replace(/[\\/:*?"<>|]+/g, ' ').trim() || d.no;
+    await saveAndShare(`${file}.pdf`, pdf.output('datauristring').split(',')[1], 'فاتورة ' + d.no);
   } catch (e) {
     busy();
     alert('ما قدرت أصدر الفاتورة: ' + (e && e.message ? e.message : e));
