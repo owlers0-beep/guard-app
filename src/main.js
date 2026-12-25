@@ -1680,4 +1680,5 @@ try {
   buildIndex();
   render();
   if (cloudOn) loadCloud().catch(() => setCloudStatus('offline'));
+  if (!isNative() && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {}); // يفتح بدون نت
 })();

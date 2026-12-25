@@ -589,3 +589,11 @@ html[data-nav="home"]::view-transition-new(root) { animation-name: home-in; }
 #app.dash-mode .brand-home-name { color: #e6fff0; }
 #app.dash-mode .header-context strong, #app.dash-mode .header-context span, #app.dash-mode .header-session { color: #8fb8a2; }
 #app.dash-mode #tabs button { color: #8fb8a2; }
+
+/* الآيفون: لا تدخل الأشياء تحت النوتش وشريط الرجوع (تطبيق الشاشة الرئيسية يملأ الشاشة كلها) */
+#brand-header { padding-top: max(4px, env(safe-area-inset-top)); }
+#tabs { padding-bottom: env(safe-area-inset-bottom); }
+.home-screen { padding-top: max(18px, env(safe-area-inset-top)); padding-bottom: max(22px, env(safe-area-inset-bottom)); }
+.sheet { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.scan-top { padding-top: max(10px, env(safe-area-inset-top)); }
+.scan-panel { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
