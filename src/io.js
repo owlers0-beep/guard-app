@@ -3,15 +3,29 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import * as XLSX from 'xlsx';
 
+// الآيفون: التنزيل من تطبيق الشاشة الرئيسية ما يشتغل زين، فنفتح قائمة المشاركة (حفظ في الملفات، واتساب...)
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const MIME = { pdf: 'application/pdf', csv: 'text/csv', json: 'application/json', png: 'image/png', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
+const toFile = (name, base64) => {
+  const bin = atob(base64);
+  const arr = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
+  return new File([arr], name, { type: MIME[name.split('.').pop().toLowerCase()] || 'application/octet-stream' });
+};
+// يرجع true لو انشارك أو لغاه المستخدم، وfalse لو المشاركة ما تنفع (مثلاً انتهت لمسة المستخدم) فننزّل عادي
+async function iosShare(files, title) {
+  if (!isIOS() || !navigator.canShare || !navigator.canShare({ files })) return false;
+  try { await navigator.share({ files, title }); return true; } catch (e) { return e.name === 'AbortError'; }
+}
+
 export async function saveAndShare(filename, base64, title) {
   if (Capacitor.isNativePlatform()) {
     const r = await Filesystem.writeFile({ path: filename, data: base64, directory: Directory.Cache });
     await Share.share({ title: title || filename, files: [r.uri] });
   } else {
-    const bin = atob(base64);
-    const arr = new Uint8Array(bin.length);
-    for (let k = 0; k < bin.length; k++) arr[k] = bin.charCodeAt(k);
-    const url = URL.createObjectURL(new Blob([arr]));
+    const file = toFile(filename, base64);
+    if (await iosShare([file], title || filename)) return;
+    const url = URL.createObjectURL(file);
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
@@ -39,6 +53,7 @@ export async function saveAndShareMany(files, title) {
     }
     await Share.share({ title: title || 'ملصقات', files: uris });
   } else {
+    if (await iosShare(files.map((f) => toFile(f.name, f.base64)), title || 'ملصقات')) return;
     for (const f of files) { await saveAndShare(f.name, f.base64, title); await new Promise((r) => setTimeout(r, 250)); }
   }
 }

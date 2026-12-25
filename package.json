@@ -11,18 +11,19 @@
   "dependencies": {
     "@capacitor-mlkit/barcode-scanning": "^6.2.0",
     "@capacitor/android": "^6.2.0",
+    "@capacitor/app": "^6.0.0",
     "@capacitor/core": "^6.2.0",
     "@capacitor/filesystem": "^6.0.0",
     "@capacitor/share": "^6.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "barcode-detector": "^3.2.6",
     "firebase": "^12.19.0",
-    "jsbarcode": "3.11.6",
     "html2canvas": "1.4.1",
+    "jsbarcode": "3.11.6",
     "jspdf": "2.5.1",
     "pdfjs-dist": "4.4.168",
     "tesseract.js": "5.1.1",
-    "@tesseract.js-data/eng": "1.0.0",
-    "xlsx": "0.18.5",
-    "@capacitor/app": "^6.0.0"
+    "xlsx": "0.18.5"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.0",

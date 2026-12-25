@@ -6,12 +6,18 @@ let active = false;
 let web = null; // كاميرا نسخة الموقع: { stream, video, timer }
 
 export const isNative = () => Capacitor.isNativePlatform();
-// shortcut: نسخة الموقع تمسح بالكاميرا عبر BarcodeDetector (كروم أندرويد وماك)، وغيرها يرجع لقارئ USB/الكتابة؛ لو احتجنا آيفون نضيف مكتبة قراءة باركود
-export const hasWebCamera = () => !isNative() && 'BarcodeDetector' in window && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+// نسخة الموقع تمسح بالكاميرا: BarcodeDetector لو موجود، وإلا قارئ zxing المحلي (سفاري الآيفون)
+export const hasWebCamera = () => !isNative() && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 export const webCameraOn = () => !!web;
 
 async function startWebCamera(onCode) {
-  let stream;
+  let stream, Detector;
+  try {
+    Detector = window.BarcodeDetector || (await import('./zxing.js')).BarcodeDetector;
+  } catch (e) {
+    alert('ما قدرت أحمّل قارئ الباركود. تأكد من النت أول مرة، أو استخدم قارئ USB أو اكتب الكود.');
+    return true;
+  }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
   } catch (e) {
@@ -26,7 +32,7 @@ async function startWebCamera(onCode) {
   video.srcObject = stream;
   document.body.appendChild(video);
   try { await video.play(); } catch (e) {}
-  const detector = new window.BarcodeDetector();
+  const detector = new Detector();
   web = { stream, video, timer: 0 };
   const tick = async () => {
     if (!web) return;
