@@ -78,7 +78,7 @@ function sheet(rows) {
   return ws;
 }
 
-export async function exportCount(items) {
+export async function exportCount(items, day) {
   const touched = items.filter((i) => i.t || i.counted > 0);
   const untouched = items.filter((i) => !(i.t || i.counted > 0) && i.expected > 0);
   const report = touched.map((i) => ({
@@ -97,7 +97,7 @@ export async function exportCount(items) {
   XLSX.utils.book_append_sheet(wb, sheet(notCounted.length ? notCounted : [{ 'الصنف': '' }]), 'غير معدود');
   XLSX.utils.book_append_sheet(wb, sheet(forSalla.length ? forSalla : [{ 'رمز المنتج sku': '' }]), 'كميات للتحديث');
   const b64 = XLSX.write(wb, { type: 'base64', bookType: 'xlsx' });
-  const d = new Date().toISOString().slice(0, 10);
+  const d = day || new Date().toISOString().slice(0, 10);
   await saveAndShare(`guard-count-${d}.xlsx`, b64, 'نتيجة الجرد');
 }
 
