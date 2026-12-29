@@ -395,6 +395,8 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 .x-hit { display: block; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); background: #fff; font: inherit; text-align: start; }
 .x-hit small, .x-pcard small { display: block; color: var(--mut); }
 .x-img span { color: var(--mut); font-weight: 400; }
+.x-img-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.x-img-btns .ghost { display: flex; align-items: center; justify-content: center; min-height: 46px; font-weight: 700; cursor: pointer; }
 
 /* الأرباح الشهرية: لوحة تحليل ببطاقات بيضاء، الأخضر ربح والوردي خسارة */
 .dash { --d-card: #fff; --d-line: var(--line); --d-ink: var(--ink); --d-mut: var(--mut); --d-green: #15803d; --d-glow: #34c76f; --d-loss: #c0266d; color: var(--d-ink); max-width: 1100px; margin: 0 auto; }
@@ -841,4 +843,11 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
   html.dark .hbar-track { background: rgba(255, 255, 255, .06); }
   html.dark .dash-table td { border-bottom: 1px solid rgba(255, 255, 255, .05); }
   html.dark .all-neg .vbar-track { border-top: 1px solid rgba(255, 255, 255, .25); }
+}
+
+/* الوضع الداكن: الزر المختار يرجع له لونه (قاعدة الزر العادي الداكنة كانت أقوى منه) */
+@media screen {
+  html.dark .inventory-panel .chips button.on, html.dark .accounting-toolbar button.on { border-color: #1e6448; color: #fff; background: #1e6448; }
+  html.dark .exp-types button.on { border-color: #1d6247; color: #fff; background: #1d6247; }
+  html.dark .dash-months button.on { background: rgba(31, 180, 90, .18); }
 }
