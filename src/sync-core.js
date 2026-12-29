@@ -10,6 +10,7 @@ const COLLS = {
   catalog: { n: 32, key: 'sku', get: (S) => S.accounting.catalog, set: (S, a) => { S.accounting.catalog = a; } },
   debts: { n: 8, key: 'id', get: (S) => S.debts, set: (S, a) => { S.debts = a; }, sort: (a, b) => (b.created || 0) - (a.created || 0) },
   expenses: { n: 8, key: 'id', get: (S) => S.expenses, set: (S, a) => { S.expenses = a; }, sort: (a, b) => (a.created || 0) - (b.created || 0) },
+  sessions: { n: 32, key: 'id', get: (S) => S.sessions || (S.sessions = []), set: (S, a) => { S.sessions = a; }, sort: (a, b) => (b.created || 0) - (a.created || 0) },
   queue: { n: 1, key: 'sku', get: (S) => S.queue, set: (S, a) => { S.queue = a; } },
   meta: { n: 1, get: (S) => S.meta },
   sources: { n: 1, get: (S) => S.accounting.sources || (S.accounting.sources = {}) },

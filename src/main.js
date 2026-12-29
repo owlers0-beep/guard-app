@@ -4,6 +4,7 @@ import { dbGet, dbSet, dbSetMany, dbDel } from './db.js';
 import { createSync } from './sync.js';
 import { sounds, unlockAudio } from './sound.js';
 import { esc, normSku, numKey, resolveScan, matchLine } from './util.js';
+import { snapshot, restore, clearCounts, touchedCount, summary } from './sessions.js';
 import { parseSallaRows, parseOrderPage, parseInvoicePage, mergeInvoiceLines } from './parsers.js';
 import { readPdf } from './pdfio.js';
 import { parseInvoiceOcr } from './ocr.js';
@@ -19,7 +20,7 @@ import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
 import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources, orderProducts, applyProductEdit } from './accounting.js';
 
 /* ================= الحالة ================= */
-const S = { items: [], docs: [], meta: {}, queue: [], debts: [], openDebt: null, expenses: [], accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
+const S = { items: [], sessions: [], docs: [], meta: {}, queue: [], debts: [], openDebt: null, expenses: [], accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
 let itemMap = new Map();
 let numIndex = new Map();
 let scan = null;
@@ -50,10 +51,10 @@ function save(now) {
   if (cloud.sync) { cloud.sync.changed(); if (cloud.status === 'synced') setCloudStatus('syncing'); }
 }
 function loadState(st) {
-  S.items = st.items || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.debts = st.debts || []; S.expenses = st.expenses || [];
+  S.items = st.items || []; S.sessions = st.sessions || []; S.docs = st.docs || []; S.meta = st.meta || {}; S.queue = st.queue || []; S.debts = st.debts || []; S.expenses = st.expenses || [];
   S.accounting = st.accounting || { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true };
 }
-const stateData = () => ({ items: S.items, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts, expenses: S.expenses });
+const stateData = () => ({ items: S.items, sessions: S.sessions, docs: S.docs, meta: S.meta, queue: S.queue, accounting: S.accounting, debts: S.debts, expenses: S.expenses });
 // الحالة ونسخة المزامنة ينحفظون مع بعض: لو انحفظت وحدة بس، المزامنة تحسب القديم تعديلاً جديداً
 function persist() {
   clearTimeout(saveT);
@@ -362,6 +363,10 @@ function viewInv() {
         <div><span class="eyebrow">مساحة العمل <b>／</b> المخزون</span><h1>الجرد</h1><p>راجع الكميات وسجّل الفروقات مباشرة من قائمة الأصناف.</p></div>
         <button class="big green inventory-scan" data-act="scan-inv">${SC} ابدأ مسح الجرد</button>
       </div>
+      <div class="session-bar">
+        <div><span class="eyebrow">جلسة الجرد المفتوحة</span><b>${esc(curSession().name)}</b><small>${curSession().created ? 'بدأت ' + dayOf(curSession().created) : 'كل العدّ اللي قبل الجلسات'}</small></div>
+        <div class="session-actions"><button class="ghost" data-act="session-list">الجلسات السابقة (${S.sessions.length})</button><button class="big green" data-act="session-new">＋ جلسة جديدة</button></div>
+      </div>
       <div class="inventory-metrics">
         <article class="metric-card"><span>إجمالي الأصناف</span><strong>${total}</strong><small>في ملف المخزون</small></article>
         <article class="metric-card"><span>أصناف تمت مراجعتها</span><strong>${touched}<small> / ${total}</small></strong><small>خلال هذه الجلسة</small></article>
@@ -379,6 +384,54 @@ function viewInv() {
       </section>
     </section>`;
   renderList();
+}
+
+/* ================= جلسات الجرد ================= */
+const dayOf = (t) => new Date(t).toISOString().slice(0, 10);
+const curSession = () => S.meta.session || { id: 'first', name: 'الجلسة الأولى' };
+
+// الجلسة المفتوحة تنحفظ في السابقة (لو فيها عدّ) قبل ما نفتح غيرها
+function archiveSession() {
+  const cur = curSession();
+  S.sessions = S.sessions.filter((x) => x.id !== cur.id);
+  if (!touchedCount(S.items)) return false;
+  S.sessions.push({ id: cur.id, name: cur.name, created: cur.created || Date.now(), closed: Date.now(), rows: snapshot(S.items) });
+  return true;
+}
+function newSession() {
+  const m = modal(`<h3>جلسة جرد جديدة</h3>
+    <label>اسم الجلسة<input id="ss_name" value="جرد ${dayOf(Date.now())}"></label>
+    <div class="hint">الكميات المعدودة تبدأ من صفر بنفس قائمة الأصناف. الجلسة الحالية (${esc(curSession().name)}) تنحفظ في الجلسات السابقة.</div>
+    <div class="btns"><button class="big green" id="ss_ok">ابدأ الجلسة</button><button class="ghost" data-act="close-modal">إلغاء</button></div>`);
+  $('#ss_ok', m).onclick = () => {
+    const name = $('#ss_name', m).value.trim() || 'جرد ' + dayOf(Date.now());
+    const kept = archiveSession();
+    clearCounts(S.items);
+    S.meta.session = { id: uid(), name, created: Date.now() };
+    m.remove(); save(true); render();
+    toast('بدأت ' + name + (kept ? ' • الجلسة السابقة انحفظت' : ''));
+  };
+}
+function sessionList() {
+  const list = [...S.sessions].sort((a, b) => (b.created || 0) - (a.created || 0));
+  modal(`<h3>الجلسات السابقة</h3>
+    <div class="hint">المفتوحة الحين: <b>${esc(curSession().name)}</b>. لما تفتح جلسة سابقة، المفتوحة تنحفظ هنا.</div>
+    <div class="session-list">${list.map((x) => {
+      const sm = summary(x.rows);
+      return `<div class="session-row"><div><b>${esc(x.name)}</b><small>${dayOf(x.created)} • ${sm.items} صنف • ${sm.pieces} قطعة • ${sm.diffs} فيها فرق</small></div>
+        <div class="session-actions"><button class="ghost" data-act="session-open" data-id="${esc(x.id)}">فتح</button><button class="ghost" data-act="session-export" data-id="${esc(x.id)}">⬇ Excel</button><button class="red" data-act="session-del" data-id="${esc(x.id)}">حذف</button></div></div>`;
+    }).join('') || '<div class="hint">ما فيه جلسات سابقة بعد.</div>'}</div>
+    <div class="btns"><button class="ghost" data-act="close-modal">إغلاق</button></div>`);
+}
+function openSession(id) {
+  const x = S.sessions.find((s) => s.id === id);
+  if (!x) return;
+  archiveSession();
+  S.sessions = S.sessions.filter((s) => s.id !== id);
+  S.items = restore(S.items, x.rows);
+  S.meta.session = { id: x.id, name: x.name, created: x.created };
+  buildIndex(); save(true); render();
+  toast('فتحت ' + x.name);
 }
 
 function filteredItems() {
@@ -1650,13 +1703,29 @@ document.addEventListener('click', async (e) => {
         await saveAndShareMany(files, 'ملصقات الباركود');
       } catch (err) { alert('تعذّر إنشاء الصور: ' + (err.message || err)); } finally { busy(); }
       break;
+    case 'session-new': newSession(); break;
+    case 'session-list': sessionList(); break;
+    case 'session-open': el.closest('.modal').remove(); openSession(el.dataset.id); break;
+    case 'session-export': {
+      const x = S.sessions.find((s) => s.id === el.dataset.id);
+      if (!x) break;
+      try { busy('جاري تجهيز الملف…'); await exportCount(restore(S.items.map((i) => ({ ...i })), x.rows), dayOf(x.created)); } catch (err) { alert('تعذّر التصدير: ' + (err.message || err)); } finally { busy(); }
+      break;
+    }
+    case 'session-del': {
+      const x = S.sessions.find((s) => s.id === el.dataset.id);
+      if (!x || !confirm('حذف جلسة "' + x.name + '"؟' + cloudWarn() + ' ما يمكن التراجع.')) break;
+      S.sessions = S.sessions.filter((s) => s.id !== x.id); save(true);
+      el.closest('.modal').remove(); render(); sessionList(); toast('انحذفت الجلسة');
+      break;
+    }
     case 'reset-counts':
       if (confirm('تصفير كل الكميات المعدودة؟')) { S.items.forEach((i) => { i.counted = 0; i.t = false; }); save(true); toast('تم التصفير'); }
       break;
     case 'wipe':
       if (confirm('حذف كل الأصناف والطلبات والفواتير؟' + cloudWarn() + ' ما يمكن التراجع.')) {
         S.docs.forEach((d) => dbDel('img:' + d.id));
-        S.items = []; S.docs = []; S.meta = {}; S.queue = []; S.accounting = { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }; buildIndex(); save(true); render(); toast('تم الحذف');
+        S.items = []; S.sessions = []; S.docs = []; S.meta = {}; S.queue = []; S.accounting = { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }; buildIndex(); save(true); render(); toast('تم الحذف');
       }
       break;
     case 'stop-scan': endScan(); break;
