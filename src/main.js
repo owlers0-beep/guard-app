@@ -12,6 +12,7 @@ import { startScanner, stopScanner, isNative, hasWebCamera, webCameraOn } from '
 import { readSheet, exportCount, saveAndShare, saveAndShareMany, strToB64, exportMonthlyReport, PAYMENT_GROUPS } from './io.js';
 import { landedCosts } from './landed.js';
 import { startPlexus } from './plexus.js';
+import { icon } from './icons.js';
 import { debtTotal, debtStatus, DEBT_LABEL } from './debts.js';
 import { EXP_CATS, needsImage, groupByMonth } from './expenses.js';
 import { monthlySummary } from './summary.js';
@@ -24,7 +25,7 @@ const S = { items: [], sessions: [], docs: [], meta: {}, queue: [], debts: [], o
 let itemMap = new Map();
 let numIndex = new Map();
 let scan = null;
-const SC = isNative() || hasWebCamera() ? '📷' : '⌨';
+const SC = icon('scan');
 const COOL = 900; // نفس الباركود ما يتعدّ مرة ثانية إلا بعد ما يغيب عن الكاميرا ~ ثانية
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -68,7 +69,8 @@ const CLOUD_LABEL = { off: 'محفوظ على هذا الجهاز', syncing: 'ج
 function setCloudStatus(status, err) {
   cloud.status = status;
   cloud.error = err && cloud.api ? cloud.api.errorText(err) : '';
-  document.querySelectorAll('.cloud-status').forEach((el) => { el.textContent = CLOUD_LABEL[status] + (cloud.error && !el.closest('header') ? ' • ' + cloud.error : ''); });
+  document.querySelectorAll('.cloud-status').forEach((el) => { el.textContent = CLOUD_LABEL[status] + (cloud.error && !el.closest('#side, #topbar') ? ' • ' + cloud.error : ''); });
+  document.querySelectorAll('.side-foot .dot').forEach((d) => { d.className = 'dot ' + status; });
 }
 
 async function loadCloud() {
@@ -218,129 +220,128 @@ function invItemByCode(code) {
 }
 
 /* ================= الواجهة العامة ================= */
-const TABS = [['inv', '📦', 'الجرد'], ['orders', '🧾', 'الطلبات'], ['invoices', '🚚', 'الفواتير'], ['labels', '🏷️', 'الملصقات'], ['accounting', '📊', 'المحاسبة'], ['debts', '💳', 'الديون'], ['expenses', '💸', 'المصروفات'], ['settings', '⚙️', 'الإعدادات']];
+// [المفتاح، الأيقونة، الاسم، المجموعة في القائمة]
+const TABS = [
+  ['home', 'home', 'الرئيسية', 'main'],
+  ['inv', 'box', 'الجرد', 'ops'], ['orders', 'clipboard', 'الطلبات', 'ops'], ['invoices', 'truck', 'الفواتير', 'ops'], ['labels', 'tag', 'الملصقات', 'ops'],
+  ['accounting', 'calc', 'المحاسبة', 'money'], ['summary', 'chart', 'الأرباح', 'money'], ['debts', 'card', 'الديون', 'money'], ['expenses', 'receipt', 'المصروفات', 'money'],
+  ['settings', 'sliders', 'الإعدادات', 'sys'],
+];
+const GROUPS = [['main', ''], ['ops', 'العمليات'], ['money', 'المالية'], ['sys', 'النظام']];
+const BOTTOM = ['home', 'inv', 'orders', 'invoices']; // شريط الجوال السفلي، والباقي في «المزيد»
+const tabInfo = (k) => TABS.find((t) => t[0] === k) || TABS[0];
 
-// الشاشة الرئيسية: جارد شمس، وكل قسم في TABS كوكب يدور حولها.
-// قسم جديد في TABS = كوكب جديد تلقائياً (الزوايا تتوزع بالتساوي فما يتصادمون).
+// القائمة الجانبية (الكمبيوتر، ودرج في الجوال) + شريط الجوال العلوي والسفلي
+function renderShell() {
+  const navBtn = ([k, ic, t]) => `<button class="nav-item${S.tab === k ? ' on' : ''}" data-tab="${k}" title="${t}"><span class="nav-ic">${icon(ic)}</span><span class="nav-txt">${t}</span></button>`;
+  $('#side').innerHTML = `
+    <div class="side-head"><button class="side-brand" data-tab="home" aria-label="جارد: الرئيسية"><img src="./icon-192.png" alt=""><span>جارد</span></button>
+      <button class="side-toggle" data-act="side-toggle" aria-label="تصغير القائمة وتكبيرها">${icon('chevron')}</button></div>
+    <nav class="side-nav">${GROUPS.map(([g, t]) => (t ? `<div class="side-group">${t}</div>` : '') + TABS.filter((x) => x[3] === g).map(navBtn).join('')).join('')}</nav>
+    <div class="side-foot"><i class="dot ${cloud.status}"></i><span class="cloud-status">${CLOUD_LABEL[cloud.status]}</span></div>`;
+  $('#topbar').innerHTML = `<button class="top-brand" data-tab="home"><img src="./icon-192.png" alt=""><span>جارد</span></button>
+    <span class="top-title">${S.tab === 'home' ? '' : tabInfo(S.tab)[2]}</span>
+    <button class="top-menu" data-act="menu" aria-label="القائمة">${icon('menu')}</button>`;
+  const more = !BOTTOM.includes(S.tab);
+  $('#tabs').innerHTML = BOTTOM.map((k) => { const [, ic, t] = tabInfo(k); return `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="tab-ic">${icon(ic)}</span><span>${t}</span></button>`; }).join('') +
+    `<button data-act="menu" class="${more ? 'on' : ''}"><span class="tab-ic">${icon('grid')}</span><span>${more ? tabInfo(S.tab)[2] : 'المزيد'}</span></button>`;
+}
+
+// الواجهة: لوحة اليوم — ربح الشهر، جلسة الجرد، اللي ينتظرك، إجراءات سريعة، وآخر النشاط
 function viewHome() {
-  const n = TABS.length;
-  const rings = n > 4 ? 3 : 2;
-  const radius = (k) => 26 + k * (17 / (rings - 1)); // % من عرض النظام
-  const orbits = [...new Set(TABS.map((_, i) => radius(i % rings)))];
+  const fmt = (v) => new Intl.NumberFormat('en-US').format(v);
+  const money = (v) => `<bdi dir="ltr">${v < 0 ? '−' : ''}${sar(Math.abs(v))}</bdi>`;
+  const mk = new Date().toLocaleDateString('en-CA').slice(0, 7);
+  const months = (S.accounting.orders || []).length || S.expenses.length ? monthlySummary(accountingOrders(), S.expenses) : [];
+  const m = months.find((x) => x.month === mk) || months.find((x) => x.month) || null;
+  const total = S.items.length, touched = touchedCount(S.items), pieces = S.items.reduce((a, i) => a + i.counted, 0);
+  const pct = total ? Math.round((touched / total) * 100) : 0;
+  const open = (type) => S.docs.filter((d) => d.type === type && !docComplete(d));
+  const left = (list) => list.reduce((a, d) => a + Math.max(0, docNeed(d) - docGot(d)), 0);
+  const invs = open('invoice'), ords = open('order');
+  const unpaid = S.debts.filter((d) => !d.done);
+  const overdue = unpaid.filter((d) => debtStatus(d) === 'overdue').length;
+  const expMonth = S.expenses.filter((e) => String(e.date || '').startsWith(mk)).reduce((a, e) => a + (Number(e.amount) || 0), 0);
+  const when = (t) => new Date(t).toLocaleString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const recent = [
+    ...S.docs.map((d) => ({ t: d.created, tab: d.type === 'order' ? 'orders' : 'invoices', ic: d.type === 'order' ? 'clipboard' : 'truck', kind: d.type === 'order' ? 'طلب' : 'فاتورة', text: (d.type === 'order' ? '#' : '') + (d.number || '—') + (d.customer ? ' • ' + d.customer : ''), val: `${docGot(d)}/${docNeed(d)} قطعة` })),
+    ...S.debts.map((d) => ({ t: d.created, tab: 'debts', ic: 'card', kind: 'دين', text: d.no + (d.customer ? ' • ' + d.customer : ''), val: money(debtTotal(d)) + ' ر.س' })),
+    ...S.expenses.map((e) => ({ t: e.created, tab: 'expenses', ic: 'receipt', kind: EXP_CATS[e.cat] || 'مصروف', text: e.cat === 'used' ? `${e.name} × ${e.qty}` : e.note || EXP_CATS[e.cat] || 'مصروف', val: money(Number(e.amount) || 0) + ' ر.س' })),
+    ...S.sessions.map((x) => ({ t: x.closed || x.created, tab: 'inv', ic: 'box', kind: 'جلسة جرد', text: x.name, val: summary(x.rows).items + ' صنف' })),
+  ].filter((r) => r.t).sort((a, b) => b.t - a.t).slice(0, 6);
+  const quick = [
+    ['scan', 'مسح الجرد', 'عدّ بالكاميرا', 'inv', 'scan-inv'], ['truck', 'استلام فاتورة', 'ارفع PDF المورّد', 'invoices', ''],
+    ['clipboard', 'تجهيز الطلبات', 'افتح الطلب وامسحه', 'orders', ''], ['card', 'دين جديد', 'فاتورة آجلة لعميل', 'debts', 'new-debt'],
+    ['receipt', 'مصروف جديد', 'سجّل مصروف اليوم', 'expenses', 'exp-new'], ['tag', 'طباعة ملصقات', 'باركود للأصناف', 'labels', ''],
+  ];
+  const stat = (tab, ic, label, value, sub) => `<button class="home-stat" data-tab="${tab}"><span class="stat-ic">${icon(ic)}</span><span>${label}</span><strong>${value}</strong><small>${sub}</small></button>`;
   $('#view').innerHTML = `
-    <section class="home-screen" aria-label="القائمة الرئيسية">
-      <canvas class="sky" aria-hidden="true"></canvas>
-      <div class="sky-facts" aria-hidden="true"></div>
-      <div class="solar">
-        ${orbits.map((r) => `<i class="orbit-ring" style="--r:${r}%"></i>`).join('')}
-        <button class="sun" data-tab="summary" aria-label="جارد: ملخص الأرباح الشهري"><span class="sun-name">جارد</span><span class="sun-tag">الأرباح الشهرية</span></button>
-        ${TABS.map(([key, icon, label], i) => `
-          <div class="orbit" style="--a:${Math.round((360 / n) * i)}deg;--r:${radius(i % rings)}%">
-            <div class="planet-pos" style="--r:${radius(i % rings)}%">
-              <button class="planet" data-tab="${key}" aria-label="${label}">
-                <span class="planet-icon" aria-hidden="true">${icon}</span><span class="planet-label">${label}</span>
-              </button>
-            </div>
-          </div>`).join('')}
+    <section class="home">
+      <div class="page-heading home-head">
+        <div><span class="eyebrow">${new Date().toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span><h1>أهلاً بك في جارد</h1><p>كل شغل المحل في مكان واحد.</p></div>
+        <button class="big green inventory-scan" data-tab="inv" data-then="scan-inv">${icon('scan')} ابدأ مسح الجرد</button>
       </div>
-      <p class="home-hint">اختر كوكباً للبدء</p>
+      <div class="home-top">
+        <article class="hero-card">
+          <div class="hero-pills"><span>${m ? monthName(m.month) : 'هذا الشهر'}</span>${m ? `<span class="live">${m.month === mk ? 'الشهر الحالي' : 'آخر شهر فيه بيانات'}</span>` : ''}</div>
+          <h2>صافي الربح</h2>
+          <strong class="${m && m.net < 0 ? 'neg' : ''}">${m ? money(m.net) : '—'} <small>ر.س</small></strong>
+          <p>${m ? `المبيعات ${money(m.revenue)} ر.س • ${fmt(m.orders)} طلب • المصروفات ${money(m.expenses)} ر.س` : 'ارفع فواتير سلة في المحاسبة عشان يظهر ربحك هنا.'}</p>
+          <button class="hero-go" data-tab="${m ? 'summary' : 'accounting'}">${m ? 'تفاصيل الأرباح' : 'افتح المحاسبة'} ${icon('arrow')}</button>
+          ${icon('chart', 'hero-art')}
+        </article>
+        <article class="home-card session-card">
+          <header><span>جلسة الجرد المفتوحة</span><button class="icon-btn" data-tab="inv" aria-label="افتح الجرد">${icon('arrow')}</button></header>
+          <b>${esc(curSession().name)}</b>
+          <strong>${fmt(touched)} <small>/ ${fmt(total)} صنف</small></strong>
+          <div class="progress"><i style="width:${pct}%"></i></div>
+          <small>${fmt(pieces)} قطعة معدودة • ${pct}%</small>
+        </article>
+      </div>
+      <div class="home-stats">
+        ${stat('invoices', 'truck', 'فواتير قيد الاستلام', fmt(invs.length), `${fmt(left(invs))} قطعة باقية`)}
+        ${stat('orders', 'clipboard', 'طلبات قيد التجهيز', fmt(ords.length), `${fmt(left(ords))} قطعة باقية`)}
+        ${stat('debts', 'card', 'ديون مفتوحة', money(unpaid.reduce((a, d) => a + debtTotal(d), 0)), `${fmt(unpaid.length)} فاتورة${overdue ? ' • ' + overdue + ' متأخرة' : ''}`)}
+        ${stat('expenses', 'receipt', 'مصروفات الشهر', money(expMonth), monthName(mk))}
+      </div>
+      <section class="home-panel">
+        <div class="panel-heading"><div><h2>إجراءات سريعة</h2><span>أكثر شي تسويه كل يوم</span></div></div>
+        <div class="quick-grid">${quick.map(([ic, t, sub, tab, then]) => `<button class="quick" data-tab="${tab}"${then ? ` data-then="${then}"` : ''}><span class="stat-ic">${icon(ic)}</span><b>${t}</b><small>${sub}</small></button>`).join('')}</div>
+      </section>
+      <section class="home-panel">
+        <div class="panel-heading"><div><h2>آخر النشاط</h2><span>آخر الطلبات والفواتير والديون والمصروفات</span></div></div>
+        <div class="recent-list">${recent.map((r) => `<button class="recent-row" data-tab="${r.tab}"><span class="stat-ic">${icon(r.ic)}</span><span class="recent-main"><b>${esc(r.text)}</b><small>${esc(r.kind)} • ${when(r.t)}</small></span><span class="recent-val">${r.val}</span></button>`).join('') || '<div class="hint">ما فيه نشاط بعد. ابدأ من الإجراءات السريعة فوق.</div>'}</div>
+      </section>
     </section>`;
-  startPlexus($('.sky'));
-  startSkyFacts();
 }
 
-// معلومات من البيانات تظهر وتختفي بهدوء في أماكن عشوائية خارج النظام الشمسي
-function skyFacts() {
-  const fmt = (v) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(v);
-  const counted = S.items.filter((i) => i.t || i.counted > 0).length;
-  const openOrders = S.docs.filter((d) => d.type === 'order' && !docComplete(d)).length;
-  const invoices = S.docs.filter((d) => d.type === 'invoice').length;
-  const labels = S.queue.reduce((a, q) => a + q.copies, 0);
-  const orders = S.accounting.orders?.length ? accountingOrders() : [];
-  const sales = orders.reduce((a, o) => a + (o.revenue || 0), 0);
-  const profit = orders.reduce((a, o) => a + (o.profit || 0), 0);
-  return [
-    S.items.length && `${fmt(S.items.length)} صنف في المخزون`,
-    counted && `${fmt(counted)} صنف تمت مراجعته`,
-    openOrders && `${fmt(openOrders)} طلب قيد التجهيز`,
-    invoices && `${fmt(invoices)} فاتورة مورّد`,
-    labels && `${fmt(labels)} ملصق في قائمة الطباعة`,
-    orders.length && `${fmt(orders.length)} طلب في المحاسبة`,
-    sales && `المبيعات ${fmt(sales)} ر.س`,
-    profit && `صافي الربح ${fmt(profit)} ر.س`,
-    S.accounting.catalog?.length && `${fmt(S.accounting.catalog.length)} منتج بتكلفته`,
-  ].filter(Boolean);
-}
-
-let skyTimer;
-function startSkyFacts() {
-  clearInterval(skyTimer);
-  const facts = skyFacts();
-  if (!facts.length) return;
-  let next = Math.floor(Math.random() * facts.length);
-  const show = () => {
-    const layer = $('.sky-facts');
-    if (!layer) { clearInterval(skyTimer); return; }
-    const box = layer.getBoundingClientRect();
-    const solar = $('.solar').getBoundingClientRect();
-    const hint = $('.home-hint').getBoundingClientRect();
-    const el = document.createElement('span');
-    el.className = 'sky-fact';
-    el.textContent = facts[next++ % facts.length];
-    layer.appendChild(el);
-    const half = el.offsetWidth / 2 + 10;
-    // نقطة عشوائية خارج دائرة النظام وبعيدة عن الحواف (عشان ما تغطي الكواكب ولا النص ولا تنقص)
-    let x, y, tries = 0;
-    do {
-      x = half + Math.random() * Math.max(0, box.width - half * 2);
-      y = box.height * (0.06 + Math.random() * 0.86);
-      tries++;
-    } while (tries < 40 && (Math.hypot(box.left + x - (solar.left + solar.width / 2), box.top + y - (solar.top + solar.height / 2)) < solar.width * 0.5 + half / 2
-      || Math.abs(box.top + y - (hint.top + hint.height / 2)) < 34));
-    if (tries >= 40) { el.remove(); return; }
-    el.style.left = x + 'px';
-    el.style.top = y + 'px';
-    el.addEventListener('animationend', () => el.remove());
-  };
-  show();
-  skyTimer = setInterval(show, 3200);
-}
-
-// تنقّل بين الصفحات بحركة: View Transitions لو متوفرة، وإلا حركة CSS على المحتوى الجديد
-function navigate(update) {
-  const toHome = () => S.tab === 'home';
-  // العناصر تطلع بالتتابع بعد التنقّل فقط (مو مع كل تحديث للصفحة مثل الكتابة في البحث)
+function navigate(update, after) {
   const run = () => {
     update(); render();
+    if (after) after();
     const v = $('#view');
+    v.scrollTop = 0;
     v.classList.add('view-anim');
     clearTimeout(navigate.t);
     navigate.t = setTimeout(() => v.classList.remove('view-anim', 'view-enter'), 900);
   };
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduce) return run();
-  document.documentElement.dataset.nav = 'forward';
-  if (document.startViewTransition) {
-    const before = toHome();
-    document.startViewTransition(() => { run(); document.documentElement.dataset.nav = toHome() ? 'home' : before ? 'launch' : 'forward'; });
+  $('#app').classList.remove('menu-open');
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return run();
+  if (document.startViewTransition && !navigate.vt) {
+    const vt = navigate.vt = document.startViewTransition(run);
+    vt.ready.catch(() => {});
+    vt.finished.finally(() => { navigate.vt = null; });
     return;
   }
+  if (navigate.vt) return run();
   run();
   const v = $('#view');
   v.classList.remove('view-enter'); void v.offsetWidth; v.classList.add('view-enter');
 }
 
 function render() {
-  if (S.tab !== 'home') clearInterval(skyTimer);
-  const isHome = S.tab === 'home';
-  $('#app').classList.toggle('home-mode', isHome);
-  $('#app').classList.toggle('dash-mode', S.tab === 'summary');
-  const header = $('#brand-header');
-  header.hidden = isHome;
-  $('#tabs').hidden = isHome;
-  header.innerHTML = isHome ? '' : '<button class="brand-home" data-tab="home" aria-label="العودة للرئيسية"><span class="brand-home-mark">ج</span><span class="brand-home-name">جارد</span><span class="brand-home-dot">✦</span></button><div class="header-context"><strong>مساحة العمل</strong><span>إدارة المخزون والطلبات والمحاسبة</span></div><div class="header-session"><i></i> <span class="cloud-status">' + CLOUD_LABEL[cloud.status] + '</span></div>';
-  $('#tabs').innerHTML = TABS.map(([k, ic, t]) => `<button data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span>${ic}</span>${t}</button>`).join('');
-  if (isHome) viewHome();
+  renderShell();
+  if (S.tab === 'home') viewHome();
   else if (S.tab === 'inv') viewInv();
   else if (S.tab === 'orders') (S.openDoc ? viewDoc() : viewDocs('order'));
   else if (S.tab === 'invoices') (S.openDoc ? viewDoc() : viewDocs('invoice'));
@@ -365,7 +366,7 @@ function viewInv() {
       </div>
       <div class="session-bar">
         <div><span class="eyebrow">جلسة الجرد المفتوحة</span><b>${esc(curSession().name)}</b><small>${curSession().created ? 'بدأت ' + dayOf(curSession().created) : 'كل العدّ اللي قبل الجلسات'}</small></div>
-        <div class="session-actions"><button class="ghost" data-act="session-list">الجلسات السابقة (${S.sessions.length})</button><button class="big green" data-act="session-new">＋ جلسة جديدة</button></div>
+        <div class="session-actions"><button class="ghost" data-act="session-list">الجلسات السابقة (${S.sessions.length})</button><button class="big green" data-act="session-new">${icon('plus')} جلسة جديدة</button></div>
       </div>
       <div class="inventory-metrics">
         <article class="metric-card"><span>إجمالي الأصناف</span><strong>${total}</strong><small>في ملف المخزون</small></article>
@@ -374,7 +375,7 @@ function viewInv() {
       </div>
       ${total ? '' : '<div class="empty">ما فيه أصناف بعد. روح للإعدادات ⚙️ واستورد ملف المنتجات من سلة.</div>'}
       <section class="inventory-panel">
-        <div class="panel-heading"><div><h2>قائمة الأصناف</h2><span>${total} صنف في المخزون</span></div><button class="ghost" data-act="export">⬇ تصدير Excel</button></div>
+        <div class="panel-heading"><div><h2>قائمة الأصناف</h2><span>${total} صنف في المخزون</span></div><button class="ghost" data-act="export">${icon('download')} تصدير Excel</button></div>
         <div class="bar"><input id="q" placeholder="ابحث باسم الصنف أو رقم SKU" value="${esc(S.q)}"><span class="search-shortcut">⌕</span></div>
         <div class="chips">
       ${[['all', 'الكل'], ['counted', 'المعدود'], ['diff', 'فيه فرق']].map(([k, t]) => `<button data-filter="${k}" class="${S.filter === k ? 'on' : ''}">${t}</button>`).join('')}
@@ -419,7 +420,7 @@ function sessionList() {
     <div class="session-list">${list.map((x) => {
       const sm = summary(x.rows);
       return `<div class="session-row"><div><b>${esc(x.name)}</b><small>${dayOf(x.created)} • ${sm.items} صنف • ${sm.pieces} قطعة • ${sm.diffs} فيها فرق</small></div>
-        <div class="session-actions"><button class="ghost" data-act="session-open" data-id="${esc(x.id)}">فتح</button><button class="ghost" data-act="session-export" data-id="${esc(x.id)}">⬇ Excel</button><button class="red" data-act="session-del" data-id="${esc(x.id)}">حذف</button></div></div>`;
+        <div class="session-actions"><button class="ghost" data-act="session-open" data-id="${esc(x.id)}">فتح</button><button class="ghost" data-act="session-export" data-id="${esc(x.id)}">${icon('download')} Excel</button><button class="red" data-act="session-del" data-id="${esc(x.id)}">حذف</button></div></div>`;
     }).join('') || '<div class="hint">ما فيه جلسات سابقة بعد.</div>'}</div>
     <div class="btns"><button class="ghost" data-act="close-modal">إغلاق</button></div>`);
 }
@@ -512,7 +513,7 @@ function viewDocs(type) {
   $('#view').innerHTML = `
     <h1>${isOrder ? 'تجهيز الطلبات' : 'استلام الفواتير'}</h1>
     <div class="hint">${isOrder ? 'ارفع ملف PDF الطلبات من سلة، افتح الطلب وامسح كل قطعة تحطها فيه.' : 'ارفع فاتورة المورّد PDF، وامسح البضاعة اللي توصل وطابقها مع الفاتورة.'}</div>
-    <label class="big green" style="cursor:pointer">📄 رفع ملف PDF ${isOrder ? 'للطلبات' : 'للفاتورة'}<input type="file" id="fDoc" accept="application/pdf,.pdf" hidden></label>
+    <label class="big green" style="cursor:pointer">${icon('upload')} رفع ملف PDF ${isOrder ? 'للطلبات' : 'للفاتورة'}<input type="file" id="fDoc" accept="application/pdf,.pdf" hidden></label>
     ${isOrder ? `<button class="big" data-act="find-order">${SC} امسح باركود الطلب لفتحه</button>` : ''}
     ${list.map((d) => {
       const ok = docComplete(d);
@@ -589,8 +590,8 @@ function viewDoc() {
     ${dupes ? `<div class="note">فيه ${dupes} سطر مكرر لنفس المنتج في هذي الفاتورة. <button class="ghost" data-act="merge-lines">ادمجها</button></div>` : ''}
     <button class="big green" data-act="scan-doc">${SC} ${got ? 'كمّل المسح' : 'ابدأ المسح'}</button>
     <div class="bar">
-      ${d.type === 'order' ? '<button class="ghost" data-act="show-img">🖼 صفحة الطلب الأصلية</button>' : '<button class="ghost" data-act="add-line">＋ إضافة صنف</button>'}
-      <button class="ghost" data-act="reset-doc">↺ تصفير</button>
+      ${d.type === 'order' ? '<button class="ghost" data-act="show-img">' + icon('image') + ' صفحة الطلب الأصلية</button>' : '<button class="ghost" data-act="add-line">' + icon('plus') + ' إضافة صنف</button>'}
+      <button class="ghost" data-act="reset-doc">${icon('reset')} تصفير</button>
     </div>
     ${d.type === 'invoice' ? costSection(d) : ''}
     ${d.lines.map((l, i) => {
@@ -659,7 +660,7 @@ function viewDebts() {
     <h1>محصّل الديون</h1>
     <div class="hint">فواتير للمنتجات اللي انأخذت وتنسدد لاحقاً.</div>
     <label class="debt-org">اسم المؤسسة في الفاتورة<input id="debt_org" value="${esc(orgName())}"></label>
-    <button class="big green" data-act="new-debt">＋ فاتورة دين جديدة</button>
+    <button class="big green" data-act="new-debt">${icon('plus')} فاتورة دين جديدة</button>
     <div class="stats">المتبقي على العملاء: ${sar(unpaid)} ر.س</div>
     ${list.map((x) => {
       const st = debtStatus(x);
@@ -681,14 +682,14 @@ function viewDebt(d) {
         <label>السعر<input data-lf="price" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(l.price)}"></label>
         <button class="ghost" data-act="debt-line-del" aria-label="حذف المنتج">✕</button>
       </div>`).join('')}
-      <button class="ghost" data-act="debt-line-add">＋ إضافة منتج</button>
+      <button class="ghost" data-act="debt-line-add">${icon('plus')} إضافة منتج</button>
       <div class="debt-total">الإجمالي: <b id="debtTotal">${sar(debtTotal(d))}</b> ر.س</div>
       <h4>مدة السداد</h4>
       <label class="check"><input type="checkbox" data-f="open" ${d.due ? '' : 'checked'}> مفتوحة بدون موعد</label>
       <label>تاريخ الاستحقاق<input type="date" data-f="due" value="${esc(d.due)}" ${d.due ? '' : 'disabled'}></label>
       <label class="check done"><input type="checkbox" data-f="done" ${d.done ? 'checked' : ''}> تم السداد (أُنجزت الفاتورة)</label>
     </div>
-    <button class="big green" data-act="debt-pdf">📄 إصدار الفاتورة PDF</button>`;
+    <button class="big green" data-act="debt-pdf">${icon('file')} إصدار الفاتورة PDF</button>`;
 }
 
 function debtInput(e) {
@@ -752,14 +753,14 @@ function viewExpenses() {
   $('#view').innerHTML = `
     <h1>المصروفات</h1>
     <div class="hint">سجّل المصروفات، وتنقسم تلقائياً على الأشهر.</div>
-    <button class="big green" data-act="exp-new">＋ مصروف جديد</button>
+    <button class="big green" data-act="exp-new">${icon('plus')} مصروف جديد</button>
     ${months.map((g) => `<section class="sec exp-month">
       <div class="exp-head"><b>${esc(monthName(g.month))}</b><span>${sar(g.total)} ر.س</span></div>
       <div class="exp-cats">${Object.keys(EXP_CATS).filter((c) => g.byCat[c]).map((c) => `<span>${EXP_CATS[c]}: <b>${sar(g.byCat[c])}</b></span>`).join('')}</div>
       ${g.items.map((e) => `<div class="exp-row" data-id="${e.id}">
         <div class="info"><b>${esc(e.cat === 'used' ? `${e.name} × ${e.qty}` : e.note || EXP_CATS[e.cat])}</b><small>${EXP_CATS[e.cat]}${e.invoiced ? ' • مفوترة' : ''} • <bdi dir="ltr">${esc(e.date)}</bdi>${e.sku ? ' • ' + esc(e.sku) : ''}</small></div>
         <span class="exp-amt">${sar(Number(e.amount) || 0)}</span>
-        ${e.hasImg ? `<button class="ghost" data-act="exp-img" aria-label="${e.cat === 'used' ? 'صورة المنتج' : 'صورة الفاتورة'}">📷</button>` : ''}
+        ${e.hasImg ? `<button class="ghost" data-act="exp-img" aria-label="${e.cat === 'used' ? 'صورة المنتج' : 'صورة الفاتورة'}">${icon('camera')}</button>` : ''}
         <button class="x" data-act="exp-del" aria-label="حذف">✕</button>
       </div>`).join('')}
     </section>`).join('') || '<div class="hint">ما فيه مصروفات بعد.</div>'}`;
@@ -979,7 +980,7 @@ function viewLabels() {
     <div id="lres"></div>
     <h3>قائمة الطباعة (${total} ملصق)</h3>
     ${S.queue.map((q, i) => `<div class="row" data-qi="${i}"><div class="info"><b>${esc(q.name)}</b><small>${esc(q.sku)}</small></div><div class="qty"><button data-act="q-dec">−</button><span class="cnt">${q.copies}</span><button data-act="q-inc">+</button><button data-act="q-del">✕</button></div></div>`).join('') || '<div class="hint">القائمة فاضية — ابحث وأضف أصناف.</div>'}
-    ${S.queue.length ? '<div class="hint">معاينة أول ملصق:</div><img class="prev" id="prev"><button class="big green" data-act="make-pdf">📄 إنشاء PDF وإرساله</button><button class="big" data-act="make-png">🖼 تصدير كصور PNG</button><button class="ghost" data-act="q-clear">مسح القائمة</button>' : ''}`;
+    ${S.queue.length ? '<div class="hint">معاينة أول ملصق:</div><img class="prev" id="prev"><button class="big green" data-act="make-pdf">' + icon('file') + ' إنشاء PDF وإرساله</button><button class="big" data-act="make-png">' + icon('image') + ' تصدير كصور PNG</button><button class="ghost" data-act="q-clear">مسح القائمة</button>' : ''}`;
   renderLres();
   if (S.queue.length) {
     drawLabel(S.queue[0].sku, S.queue[0].name).then((c) => { const el = $('#prev'); if (el) el.src = c.toDataURL('image/png'); }).catch(() => {});
@@ -1279,7 +1280,7 @@ function viewSettings() {
     <div class="sec">
       <h3>استيراد منتجات سلة</h3>
       <div class="hint">ارفع ملف Excel اللي تصدّره من سلة. التحديث يحافظ على الكميات المعدودة والملاحظات.</div>
-      <label class="big green" style="cursor:pointer">📥 استيراد ملف المنتجات<input type="file" id="fSalla" accept=".xlsx,.xls" hidden></label>
+      <label class="big green" style="cursor:pointer">${icon('upload')} استيراد ملف المنتجات<input type="file" id="fSalla" accept=".xlsx,.xls" hidden></label>
       ${im ? `<div class="hint">آخر استيراد: ${esc(im.date)} • ${im.count} صنف${im.dup ? ` • ${im.dup} سطر مكرر` : ''}</div>` : ''}
       ${im && im.both && im.both.length ? `<div class="note">⚠️ هذي الأرقام موجودة تحت D وتحت B معاً: ${esc(im.both.join('، '))}. التطبيق بيسألك أي واحد تقصد وقت المسح.</div>` : ''}
     </div>
@@ -1287,8 +1288,8 @@ function viewSettings() {
     <div class="sec">
       <h3>نسخة احتياطية</h3>
       <div class="hint">انقل بياناتك بين الجوال والكمبيوتر: الأصناف والكميات المعدودة والطلبات والفواتير.</div>
-      <button class="big" data-act="backup-export">⬆ تصدير نسخة احتياطية</button>
-      <label class="big" style="cursor:pointer">⬇ استيراد نسخة احتياطية<input type="file" id="fBackup" accept=".json,application/json" hidden></label>
+      <button class="big" data-act="backup-export">${icon('upload')} تصدير نسخة احتياطية</button>
+      <label class="big" style="cursor:pointer">${icon('download')} استيراد نسخة احتياطية<input type="file" id="fBackup" accept=".json,application/json" hidden></label>
     </div>
     <div class="sec">
       <h3>الجرد</h3>
@@ -1599,12 +1600,9 @@ function undo() {
 document.addEventListener('click', async (e) => {
   const tabBtn = e.target.closest('[data-tab]');
   if (tabBtn) {
-    const tab = tabBtn.dataset.tab;
-    const go = () => navigate(() => { S.tab = tab; S.openDoc = null; S.openDebt = null; });
-    if (tabBtn.classList.contains('planet') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      tabBtn.classList.add('launch');
-      setTimeout(go, 280);
-    } else go();
+    const tab = tabBtn.dataset.tab, then = tabBtn.dataset.then;
+    // data-then: إجراء يشتغل بعد فتح القسم (مثل «دين جديد» من الواجهة)
+    navigate(() => { S.tab = tab; S.openDoc = null; S.openDebt = null; }, then ? () => { const b = document.querySelector(`#view [data-act="${then}"]`); if (b) b.click(); } : null);
     return;
   }
   const af = e.target.closest('[data-accounting-filter]');
@@ -1625,6 +1623,12 @@ document.addEventListener('click', async (e) => {
 
   switch (act) {
     case 'close-modal': el.closest('.modal').remove(); break;
+    case 'menu': $('#app').classList.toggle('menu-open'); break;
+    case 'side-toggle': {
+      const mini = document.documentElement.classList.toggle('side-mini');
+      try { localStorage.setItem('guard-side-mini', mini ? '1' : ''); } catch (err) { /* وضع التصفح الخاص */ }
+      break;
+    }
     case 'scan-inv':
       if (!S.items.length) { toast('استورد ملف المنتجات أول من الإعدادات'); break; }
       beginScan('inv'); break;
@@ -1830,7 +1834,10 @@ try {
     cloud.loaded = true;
   } catch (e) {}
   buildIndex();
+  try { if (localStorage.getItem('guard-side-mini')) document.documentElement.classList.add('side-mini'); } catch (e) { /* وضع التصفح الخاص */ }
   render();
+  // نجوم الخلفية خلف القائمة في الكمبيوتر بس (الجوال يوفّر البطارية)
+  if (window.matchMedia('(min-width: 900px)').matches) startPlexus($('#sky'));
   if (cloudOn) loadCloud().catch(() => setCloudStatus('offline'));
   if (!isNative() && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {}); // يفتح بدون نت
 })();
