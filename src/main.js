@@ -127,19 +127,22 @@ async function uploadImages() {
   const api = cloudImages();
   if (!api || uploadImages.busy || navigator.onLine === false) return;
   uploadImages.busy = true;
+  let error = '';
   try {
     for (const e of S.expenses.filter((x) => x.hasImg && !x.imgCloud)) {
-      let im = await dbGet('img:' + e.id);
-      if (!im) continue; // الصورة على جهاز ثاني، وهو اللي يرفعها
-      if (im.length > IMG_MAX) { im = await shrinkImage(await (await fetch(im)).blob()); await dbSet('img:' + e.id, im); }
-      await api.put(e.id, im);
-      if (cloudImages() !== null && S.expenses.includes(e)) { e.imgCloud = 1; save(); }
+      try {
+        let im = await dbGet('img:' + e.id);
+        if (!im) continue; // الصورة على جهاز ثاني، وهو اللي يرفعها
+        if (im.length > IMG_MAX) { im = await shrinkImage(await (await fetch(im)).blob()); await dbSet('img:' + e.id, im); }
+        await api.put(e.id, im);
+        if (cloudImages() !== null && S.expenses.includes(e)) { e.imgCloud = 1; save(); }
+      } catch (err) {
+        // صورة وحدة خربانة ما توقف الباقي، بس رفض السحابة أو انقطاع النت يوقف المحاولة كلها
+        error = typeof (err && err.code) === 'string' ? cloud.api.errorText(err) : 'فيه صورة تالفة ما قدرت أقرأها'; console.warn('رفع الصور', e.id, err);
+        if (/permission|unauthenticated|unavailable|resource-exhausted/.test((err && err.code) || '')) break;
+      }
     }
-    uploadImages.error = '';
-  } catch (err) {
-    uploadImages.error = cloud.api.errorText(err); // تنرفع المرة الجاية، والصورة باقية على الجهاز
-    console.warn('رفع الصور', err);
-  } finally { uploadImages.busy = false; showImgSync(); }
+  } finally { uploadImages.error = error; uploadImages.busy = false; showImgSync(); }
 }
 // كم صورة على هذا الجهاز تنتظر الرفع، وسبب آخر فشل
 async function showImgSync() {
