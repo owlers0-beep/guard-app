@@ -597,3 +597,10 @@ html[data-nav="home"]::view-transition-new(root) { animation-name: home-in; }
 .sheet { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .scan-top { padding-top: max(10px, env(safe-area-inset-top)); }
 .scan-panel { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+
+/* ملاحظات SKU القديمة صارت داخل "منتجات الطلبات" على الشاشة، وتبقى في تقرير PDF المطبوع */
+@media screen { .accounting-issues { display: none; } }
+@media print { .accounting-products { display: none !important; } }
+.accounting-products .product-cell { min-width: 230px; max-width: 420px; white-space: normal; }
+.accounting-products .product-cell small { display: block; margin: 2px 0 6px; color: var(--mut); font-size: 12px; text-align: right; }
+.accounting-products .product-cell .accounting-edit-btn { margin-top: 8px; }

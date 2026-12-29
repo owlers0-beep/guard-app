@@ -4,7 +4,7 @@ import { dbGet, dbSet, dbSetMany, dbDel } from './db.js';
 import { createSync } from './sync.js';
 import { sounds, unlockAudio } from './sound.js';
 import { esc, normSku, numKey, resolveScan, matchLine } from './util.js';
-import { parseSallaRows, parseOrderPage, parseInvoicePage } from './parsers.js';
+import { parseSallaRows, parseOrderPage, parseInvoicePage, mergeInvoiceLines } from './parsers.js';
 import { readPdf } from './pdfio.js';
 import { parseInvoiceOcr } from './ocr.js';
 import { startScanner, stopScanner, isNative, hasWebCamera, webCameraOn } from './scanner.js';
@@ -16,7 +16,7 @@ import { EXP_CATS, needsImage, groupByMonth } from './expenses.js';
 import { monthlySummary } from './summary.js';
 import logoUrl from './logo.png';
 import { buildLabelsPdf, buildLabelPngs, drawLabel } from './labels.js';
-import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources } from './accounting.js';
+import { parseCostCatalogRows, mergeCostCatalog, parseRoaaInvoices, parseSallaInvoicePages, recalculateAccountingRecord, combineSources, orderProducts, applyProductEdit } from './accounting.js';
 
 /* ================= الحالة ================= */
 const S = { items: [], docs: [], meta: {}, queue: [], debts: [], openDebt: null, expenses: [], accounting: { catalog: [], orders: [], sources: {}, filter: 'all', query: '', roaaPaymentCleared: true }, tab: 'home', filter: 'all', q: '', lq: '', openDoc: null };
@@ -502,12 +502,15 @@ async function importDoc(file, type) {
         if (ocr && r.lines.length && !r.complete) unsure++;
       }
       busy();
+      const before = lines.length;
+      lines = mergeInvoiceLines(lines);
+      const merged = before - lines.length;
       if (!lines.length) { alert('ما قدرت أقرأ أصناف من هذي الفاتورة. ممكن شكلها مختلف — ارسلها لي وأضبط القراءة.'); return; }
       const number = titles.length === 1 ? titles[0] : file.name.replace(/\.pdf$/i, '');
       S.docs.unshift({ id: uid(), type: 'invoice', number, customer: '', lines, totalQty, created: Date.now() });
       save(true);
       render();
-      toast(`تمت قراءة ${lines.length} صنف` + (unsure ? ` • ⚠️ ${unsure} صفحة مجموعها ما يطابق، راجع أصنافها` : ' — راجعها قبل ما تبدأ'));
+      toast(`تمت قراءة ${lines.length} صنف` + (merged ? ` • دمجت ${merged} سطر مكرر` : '') + (unsure ? ` • ⚠️ ${unsure} صفحة مجموعها ما يطابق، راجع أصنافها` : ' — راجعها قبل ما تبدأ'));
     }
   } catch (e) {
     busy();
@@ -979,6 +982,63 @@ function editAccountingOrder(orderId) {
     save(true); d.remove(); render(); toast('تم حفظ تعديل الفاتورة');
   };
 }
+// منتجات الطلبات: اللي فيها مشكلة أول، وتعديل المنتج يتطبق على كل طلباته ويتحفظ في الكتالوج
+function accountingProductsPanel(orders) {
+  const ac = S.accounting;
+  // اسم الكتالوج أوضح من اسم الفاتورة (PDF سلة يخربط بعض الأسماء)
+  const catName = new Map((ac.catalog || []).map((c) => [normSku(c.sku), c.name]));
+  const all = orderProducts(orders).map((g) => ({ ...g, name: catName.get(normSku(g.sku)) || g.name }))
+    .sort((a, b) => b.issues.length - a.issues.length || b.orders - a.orders);
+  const withIssues = all.filter((g) => g.issues.length);
+  const mode = ac.prodFilter || 'issues';
+  const q = String(ac.prodQuery || '').trim().toLowerCase();
+  let list = mode === 'issues' ? withIssues : all;
+  if (q) list = list.filter((g) => (g.name + ' ' + g.sku).toLowerCase().includes(q));
+  if (!all.length) return '';
+  const rows = list.slice(0, 100).map((g) => '<tr class="accounting-row' + (g.issues.length ? ' needs-review' : '') + '">' +
+    // المشكلة وزر التعديل تحت الاسم عشان يبانون في الجوال بدون تمرير الجدول
+    '<td class="product-cell"><strong>' + esc(g.name || '—') + '</strong><small dir="ltr">' + esc(g.sku || 'بدون SKU') + '</small>' +
+    '<div class="accounting-flags">' + (g.issues.map((t) => '<span class="accounting-flag">' + esc(t) + '</span>').join(' ') || '<span class="accounting-ok">سليم</span>') + '</div>' +
+    '<button class="accounting-edit-btn" data-act="product-edit" data-key="' + esc(g.key) + '">تعديل المنتج</button></td>' +
+    '<td>' + g.orders + '</td><td>' + g.qty + '</td><td>' + accountingMoney(g.unitCost) + '</td></tr>').join('');
+  return '<section class="accounting-table-panel accounting-products">' +
+    '<div class="panel-heading"><div><h2>منتجات الطلبات</h2><span>' + withIssues.length + ' منتج فيه مشكلة من ' + all.length + ' · عدّل المنتج مرة وحدة ويتطبق على كل طلباته</span></div>' +
+    '<div class="accounting-toolbar"><input id="accountingProdQ" value="' + esc(ac.prodQuery || '') + '" placeholder="ابحث باسم المنتج أو SKU">' +
+    '<button data-prod-filter="issues" class="' + (mode === 'issues' ? 'on' : '') + '">فيها مشكلة (' + withIssues.length + ')</button>' +
+    '<button data-prod-filter="all" class="' + (mode === 'all' ? 'on' : '') + '">الكل (' + all.length + ')</button></div></div>' +
+    '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>المنتج</th><th>الطلبات</th><th>الكمية</th><th>تكلفة الوحدة</th></tr></thead><tbody>' +
+    (rows || '<tr><td colspan="4" class="accounting-empty">' + (mode === 'issues' && !q ? 'كل المنتجات سليمة 👌' : 'ما فيه نتائج') + '</td></tr>') +
+    '</tbody></table></div>' +
+    (list.length > 100 ? '<div class="hint accounting-limit">يعرض أول 100 من ' + list.length + '. استخدم البحث.</div>' : '') +
+    '</section>';
+}
+
+function editAccountingProduct(key) {
+  const g = orderProducts(accountingOrders()).find((x) => x.key === key);
+  if (!g) return;
+  const p = (S.accounting.catalog || []).find((x) => normSku(x.sku) === normSku(g.sku));
+  const d = modal('<form class="accounting-edit-form"><header><div><span class="eyebrow">تعديل منتج</span><h2>' + esc(p?.name || g.name || g.sku) + '</h2></div><button type="button" class="icon-btn" data-act="close-modal">×</button></header>' +
+    (g.issues.length ? '<div class="note">' + esc(g.issues.join(' · ')) + '</div>' : '') +
+    '<label>اسم المنتج<input name="name" value="' + esc(p?.name || g.name || '') + '"></label>' +
+    '<label>SKU<input name="sku" dir="ltr" required value="' + esc(p?.sku || g.sku || '') + '"></label>' +
+    '<label>الباركود<input name="barcode" dir="ltr" value="' + esc(p?.barcode || '') + '"></label>' +
+    '<label>تكلفة الوحدة<input name="cost" type="number" min="0" step="0.01" value="' + (p?.cost ?? g.unitCost ?? '') + '"></label>' +
+    '<p class="hint">يتحفظ في كتالوج المنتجات، ويتطبق على ' + g.orders + ' طلب فيه هذا المنتج (والتكلفة اليدوية القديمة في هذي الطلبات تنشال).</p>' +
+    '<footer><button type="button" class="ghost" data-act="close-modal">إلغاء</button><button type="submit" class="big green">حفظ وتطبيق على كل الطلبات</button></footer></form>');
+  d.querySelector('form').onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const cost = String(f.get('cost') || '').trim();
+    try {
+      const out = applyProductEdit(S.accounting.catalog, S.accounting.orders, key, { sku: f.get('sku'), name: f.get('name'), barcode: f.get('barcode'), cost: cost === '' ? null : Number(cost) });
+      S.accounting.catalog = out.catalog;
+      S.accounting.orders = out.orders;
+      if (S.accounting.sources.catalog) S.accounting.sources.catalog.count = out.catalog.length;
+    } catch (err) { alert(err.message); return; }
+    save(true); d.remove(); render(); toast('تم تحديث المنتج في ' + g.orders + ' طلب وحفظه في الكتالوج');
+  };
+}
+
 function removeAccountingSource(key) {
   if (!confirm('حذف بيانات هذا الملف المستورد؟')) return;
   if (key === 'catalog') { S.accounting.catalog = []; refreshAccountingCatalog(); }
@@ -1080,6 +1140,7 @@ function viewAccounting() {
       '</section>' +
       (catalog.length ? '' : '<div class="accounting-catalog-hint">التكاليف غير ظاهرة؟ استورد ملفي simpleProducts وvariableProducts من الخطوة 03. المنتجات بتكلفة صفر أو بلا تكلفة ستبقى فارغة.</div>') +
       '<div class="accounting-source-list">' + sourceSummary + (orders.length || catalog.length ? '<button class="accounting-clear-all" data-act="accounting-clear-all">مسح كل البيانات المستوردة</button>' : '') + '</div>' +
+      accountingProductsPanel(orders) +
       (skuNotes.size ? '<section class="accounting-issues"><div><h2>ملاحظات SKU والمطابقة</h2><p>راجِع الاختلافات قبل اعتماد صافي الربح.</p></div><ul>' + notes + '</ul></section>' : '') +
       '<section class="accounting-table-panel">' +
         '<div class="panel-heading"><div><h2>سجل الفواتير</h2><span>' + filtered.length + ' نتيجة · ' + flagged + ' تحتاج مراجعة</span></div><div class="accounting-toolbar"><input id="accountingQ" value="' + esc(ac.query || '') + '" placeholder="ابحث برقم الفاتورة أو المنتج"><button data-accounting-filter="all" class="' + (ac.filter === 'all' ? 'on' : '') + '">الكل</button><button data-accounting-filter="review" class="' + (ac.filter === 'review' ? 'on' : '') + '">تحتاج مراجعة</button></div></div>' +
@@ -1487,6 +1548,8 @@ document.addEventListener('click', async (e) => {
   }
   const af = e.target.closest('[data-accounting-filter]');
   if (af) { S.accounting.filter = af.dataset.accountingFilter; viewAccounting(); return; }
+  const pf = e.target.closest('[data-prod-filter]');
+  if (pf) { S.accounting.prodFilter = pf.dataset.prodFilter; viewAccounting(); return; }
   const f = e.target.closest('[data-filter]');
   if (f) { S.filter = f.dataset.filter; viewInv(); return; }
   const el = e.target.closest('[data-act]');
@@ -1594,6 +1657,7 @@ document.addEventListener('click', async (e) => {
     case 'mult': multiplyLast(+el.dataset.n); break;
     case 'kb-go': if (scan && scan.kbSubmit) scan.kbSubmit(); break;
     case 'accounting-edit': editAccountingOrder(el.dataset.orderId); break;
+    case 'product-edit': editAccountingProduct(el.dataset.key); break;
     case 'accounting-remove-source': removeAccountingSource(el.dataset.sourceKey); break;
     case 'accounting-clear-all': clearAccountingData(); break;
     case 'accounting-excel':
@@ -1640,6 +1704,7 @@ document.addEventListener('input', (e) => {
   }
   if (e.target.id === 'q') { S.q = e.target.value; renderList(); }
   else if (e.target.id === 'lq') { S.lq = e.target.value; renderLres(); }
+  else if (e.target.id === 'accountingProdQ') { S.accounting.prodQuery = e.target.value; viewAccounting(); const q = $('#accountingProdQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
   else if (e.target.id === 'accountingQ') { S.accounting.query = e.target.value; viewAccounting(); const q = $('#accountingQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
 });
 
