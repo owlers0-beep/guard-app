@@ -670,3 +670,175 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
   #side { overflow-y: auto; scrollbar-width: none; }
   .side-nav { overflow: visible; }
 }
+
+/* زر الفاتح/الداكن في أسفل القائمة */
+.theme-toggle { display: grid; place-items: center; flex: none; width: 34px; height: 34px; margin-inline-start: auto; border: 1px solid rgba(255, 255, 255, .18); border-radius: 50%; background: rgba(255, 255, 255, .08); color: #fff; cursor: pointer; transition: background .2s ease; }
+.theme-toggle:hover { background: rgba(255, 255, 255, .16); }
+.theme-toggle .ic { width: 17px; height: 17px; }
+@media (min-width: 900px) { .side-mini .side-foot { flex-direction: column; gap: 10px; } .side-mini .theme-toggle { margin: 0; } }
+
+/* ================= الوضع الداكن =================
+   يشتغل بكلاس dark على html (من الإعدادات أو زر القائمة، أو حسب الجهاز).
+   للشاشة بس: الطباعة وفاتورة الدين تبقى بيضاء */
+@media screen {
+  html.dark { color-scheme: dark; accent-color: #1fb45a; --g:#1fb45a; --g2:#7cf0ad; --gl:rgba(31, 180, 90, .16); --r:#d9366f; --a:#d97706; --ink:#e6fff0; --mut:#8fb8a2; --bg:#07130d; --card:#0f2219; --card2:#142c20; --line:rgba(95, 230, 150, .16); --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 28px rgba(0, 0, 0, .28); }
+  html.dark .big { border-color: rgba(95, 230, 150, .3); color: #7cf0ad; background: var(--card); }
+  html.dark .big.green { color: #fff; }
+  html.dark #tabs { background: var(--card); box-shadow: 0 -6px 20px rgba(0, 0, 0, .35); }
+  html.dark #tabs button.on { color: #7cf0ad; }
+  html.dark .home-stat:hover, html.dark .quick:hover { border-color: rgba(95, 230, 150, .4); }
+  html.dark .hero-card { box-shadow: 0 18px 40px rgba(0, 0, 0, .4); }
+  html.dark .chips button.on { color: #fff; }
+}
+@media screen {
+  html.dark .empty { background: rgba(242, 166, 0, .1); border: 1px solid rgba(242, 166, 0, .35); }
+  html.dark .big.green { background: #15803d; box-shadow: 0 0 18px rgba(31, 180, 90, .35); }
+  html.dark .ghost { background: var(--card); }
+  html.dark .bar input, html.dark label input, html.dark .sheet input { background: var(--card); }
+  html.dark .chips button { background: var(--card); }
+  html.dark .chips button.on { background: #1d6247; border-color: var(--g); }
+  html.dark .row.done { background: var(--card2); border-color: var(--line); }
+  html.dark .row.over { background: rgba(242, 166, 0, .1); border-color: rgba(242, 166, 0, .35); }
+  html.dark .qty button { background: var(--card); }
+  html.dark .chip { background: var(--card2); }
+  html.dark .chip.ok { background: var(--card2); color: #7cf0ad; }
+  html.dark .chip.warn { background: rgba(242, 166, 0, .1); color: #ffd98a; }
+  html.dark .progress { background: var(--card2); }
+  html.dark .note { background: rgba(242, 166, 0, .1); border: 1px solid rgba(242, 166, 0, .35); }
+  html.dark .tag { background: rgba(232, 87, 159, .12); color: #ff9ccb; }
+  html.dark .sec { background: var(--card); }
+  html.dark img.prev { background: var(--card); }
+  html.dark .sheet { background: var(--card); }
+  html.dark .pick button { background: var(--card); }
+  html.dark .pick button.on { background: var(--card2); }
+  html.dark .scan-top button { color: #0f172a; }
+  html.dark .sc-msg.ok { background: #15803d; }
+  html.dark .mult button { background: #15803d; }
+  html.dark .kb input { color: #0f172a; }
+  html.dark .metric-warn { border-color: rgba(242, 166, 0, .35) !important; background: linear-gradient(140deg, rgba(242, 166, 0, .1), rgba(242, 166, 0, .1)) !important; }
+  html.dark .accounting-import-card { border: 1px solid var(--line); background: var(--card); }
+  html.dark .accounting-step { color: var(--mut); }
+  html.dark .accounting-import-card h2 { color: var(--ink); }
+  html.dark .accounting-import-card p { color: var(--mut); }
+  html.dark .accounting-upload { border: 1px solid var(--line); color: #7cf0ad; background: var(--card2); }
+  html.dark .accounting-upload:hover { border-color: var(--line); background: var(--card2); }
+  html.dark .accounting-source { border: 1px solid var(--line); color: var(--mut); background: var(--card2); }
+  html.dark .accounting-issues { border: 1px solid rgba(242, 166, 0, .35); background: rgba(242, 166, 0, .1); }
+  html.dark .accounting-issues h2 { color: #ffd98a; }
+  html.dark .accounting-issues p { color: #ffd98a; }
+  html.dark .accounting-issues li { color: #ffd98a; }
+  html.dark .accounting-issues li span { color: #ffd98a; }
+  html.dark .accounting-table-panel { border: 1px solid var(--line); background: var(--card); }
+  html.dark .accounting-table-panel .panel-heading h2 { color: var(--ink); }
+  html.dark .accounting-table-panel .panel-heading span { color: var(--mut); }
+  html.dark .accounting-toolbar input { border: 1px solid var(--line); background: var(--card2); }
+  html.dark .accounting-toolbar button { border: 1px solid var(--line); color: var(--mut); background: var(--card); }
+  html.dark .accounting-table-wrap { border: 1px solid var(--line); }
+  html.dark .accounting-table th { border-bottom: 1px solid var(--line); color: var(--mut); background: var(--card2); }
+  html.dark .accounting-table td { border-bottom: 1px solid var(--line); color: var(--ink); }
+  html.dark .accounting-table td:first-child strong { color: var(--ink); }
+  html.dark .accounting-table td:first-child small { color: var(--mut); }
+  html.dark .accounting-row:nth-child(even) { background: var(--card2); }
+  html.dark .accounting-row.needs-review { background: rgba(242, 166, 0, .1); }
+  html.dark .accounting-row.sku-conflict { background: rgba(232, 87, 159, .12); }
+  html.dark .accounting-row:hover { background: var(--card2); }
+  html.dark .accounting-table td.is-blank { color: #ffd98a; }
+  html.dark .accounting-flag { border: 1px solid rgba(242, 166, 0, .35); color: #ffd98a; background: rgba(242, 166, 0, .1); }
+  html.dark .sku-conflict .accounting-flag { border-color: rgba(232, 87, 159, .35); color: #ff9ccb; background: rgba(232, 87, 159, .12); }
+  html.dark .accounting-ok { color: var(--mut); }
+  html.dark .accounting-empty { color: var(--mut) !important; }
+  html.dark .accounting-source button { color: #ff9ccb; background: rgba(232, 87, 159, .12); }
+  html.dark .accounting-clear-all, html.dark .accounting-edit-btn { border: 1px solid var(--line); color: var(--ink); background: var(--card); }
+  html.dark .accounting-clear-all { color: #ff9ccb; border-color: rgba(232, 87, 159, .35); }
+  html.dark .accounting-edit-form { color: var(--ink); }
+  html.dark .accounting-edit-form label { color: var(--mut); }
+  html.dark .accounting-edit-form input { border: 1px solid var(--line); color: var(--ink); background: var(--card); }
+  html.dark .accounting-catalog-hint { border: 1px solid rgba(242, 166, 0, .35); color: #ffd98a; background: rgba(242, 166, 0, .1); }
+  html.dark .cost summary { color: var(--ink); }
+  html.dark .cost-sum span { background: var(--card2); }
+  html.dark .cost-sum b { color: var(--ink); }
+  html.dark .cost-table th, html.dark .cost-table td { border-bottom: 1px solid var(--line); }
+  html.dark .cost-table th { background: var(--card2); }
+  html.dark .cost-table td b { color: #7cf0ad; }
+  html.dark .debt-form .check.done { background: var(--card2); }
+  html.dark .debt-total b { color: #7cf0ad; }
+  html.dark .chip.debt-paid { background: var(--card2); color: #7cf0ad; }
+  html.dark .chip.debt-overdue { background: rgba(232, 87, 159, .12); color: #ff9ccb; }
+  html.dark .chip.debt-due { background: rgba(242, 166, 0, .1); color: #ffd98a; }
+  html.dark .debt-print { --ink: #111; --mut: #555; --line: #ddd; --card: #fff; --card2: #f7f7f7; }
+  html.dark .exp-head span { color: #7cf0ad; }
+  html.dark .exp-cats span { background: var(--card2); }
+  html.dark .exp-row { border-top: 1px solid var(--line); }
+  html.dark .exp-types button { background: var(--card); }
+  html.dark .x-hit { background: var(--card); }
+  @media (max-width: 899px) {
+    html.dark .eyebrow { color: var(--mut); }
+    html.dark .eyebrow b { color: var(--mut); }
+    html.dark .metric-card { background: var(--card); }
+    html.dark .metric-card strong { color: var(--ink); }
+    html.dark .metric-card strong small { color: var(--mut); }
+    html.dark .metric-card > small { color: var(--mut); }
+    html.dark .metric-accent strong { color: #7cf0ad; }
+    html.dark .metric-accent strong { color: #7cf0ad; }
+  }
+  @media (min-width: 900px) {
+    html.dark .eyebrow { color: var(--mut); }
+    html.dark .eyebrow b { color: var(--mut); }
+    html.dark .page-heading h1 { color: var(--ink); }
+    html.dark .page-heading p { color: var(--mut); }
+    html.dark .metric-card { border: 1px solid var(--line); background: var(--card); }
+    html.dark .metric-card > span { color: var(--mut); }
+    html.dark .metric-card strong { color: var(--ink); }
+    html.dark .metric-card strong small { color: var(--mut); }
+    html.dark .metric-card > small { color: var(--mut); }
+    html.dark .metric-accent { border-color: var(--line); background: linear-gradient(135deg, var(--card2), var(--card)); }
+    html.dark .inventory-panel { border: 1px solid var(--line); background: var(--card); }
+    html.dark .panel-heading h2 { color: var(--ink); }
+    html.dark .panel-heading span { color: var(--mut); }
+    html.dark .panel-heading .ghost { color: var(--ink); border-color: var(--line); background: var(--card2); }
+    html.dark .inventory-panel .bar input { border-color: var(--line); background: var(--card2); }
+    html.dark .search-shortcut { color: var(--mut); }
+    html.dark .inventory-panel .chips button { border-color: var(--line); color: var(--mut); background: var(--card); }
+    html.dark .list-head { border-block: 1px solid var(--line); color: var(--mut); background: var(--card2); }
+    html.dark #list .inventory-row { border-bottom: 1px solid var(--line); background: var(--card); }
+    html.dark .inventory-row .info b { color: var(--ink); }
+    html.dark .inventory-row .info small { color: var(--mut); }
+    html.dark .inventory-row .expected-qty { color: var(--mut); }
+    html.dark .inventory-row .qty button { border-color: var(--line); color: var(--ink); background: var(--card2); }
+    html.dark .inventory-row .cnt { color: var(--ink); }
+    html.dark .inventory-row .cnt.ok { color: #7cf0ad; }
+    html.dark .inventory-status { border: 1px solid var(--line); color: var(--mut); background: var(--card2); }
+    html.dark .inventory-status.pending { border-color: var(--line); color: var(--mut); background: var(--card2); }
+    html.dark .inventory-status.warn { border-color: rgba(242, 166, 0, .35); color: #ffd98a; background: rgba(242, 166, 0, .1); }
+    html.dark .inventory-status.bad { border-color: rgba(232, 87, 159, .35); color: #ff9ccb; background: rgba(232, 87, 159, .12); }
+    html.dark .inventory-row.done { background: var(--card2); }
+    html.dark .empty { border-color: var(--line); color: #ffd98a; }
+    html.dark h1 { color: var(--ink); }
+    html.dark .stats, html.dark .hint { color: var(--mut); }
+    html.dark .card, html.dark .sec, html.dark .row:not(.inventory-row) { border-color: var(--line); }
+    html.dark .sheet { border: 1px solid var(--line); }
+  }
+}
+@media screen {
+  html.dark .dash { --d-card: #0f2219; --d-line: rgba(95, 230, 150, .16); --d-ink: #e6fff0; --d-mut: #8fb8a2; --d-green: #1fb45a; --d-glow: #6ff3a6; --d-loss: #e8579f; }
+  html.dark .dash-months button { background: rgba(255, 255, 255, .03); }
+  html.dark .dash-sec { box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+  html.dark .dash-note { color: #ffd98a; }
+  html.dark .dash-hero { display: flex; align-items: center; gap: 22px; background: radial-gradient(circle at 15% 50%, rgba(31, 180, 90, .22), transparent 55%), var(--d-card); }
+  html.dark .dash-table td { border-bottom: 1px solid rgba(255, 255, 255, .05); }
+  html.dark .dash-table td.gain { color: #7cf0ad; }
+  html.dark .dash-table td.loss { color: #ff9ccb; }
+}
+@media screen {
+  html.dark .dash-months button { background: rgba(255, 255, 255, .03); }
+  html.dark .ring-bg { stroke: rgba(255, 255, 255, .07); }
+  html.dark .kpi { background: rgba(255, 255, 255, .025); }
+  html.dark .meter { background: rgba(255, 255, 255, .07); }
+  html.dark .vbars { background: repeating-linear-gradient(0deg, transparent 0 39px, rgba(255, 255, 255, .04) 39px 40px); }
+  html.dark .vbar-track { border-bottom: 1px solid rgba(255, 255, 255, .25); }
+  html.dark .has-neg .vbar-track { background: linear-gradient(rgba(255, 255, 255, .25), rgba(255, 255, 255, .25)) center / 100% 1px no-repeat; }
+  html.dark .hbar { border-top: 1px solid rgba(255, 255, 255, .05); }
+  html.dark .hbar-track { background: rgba(255, 255, 255, .06); }
+  html.dark .dash-table td { border-bottom: 1px solid rgba(255, 255, 255, .05); }
+  html.dark .all-neg .vbar-track { border-top: 1px solid rgba(255, 255, 255, .25); }
+}

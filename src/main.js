@@ -231,6 +231,17 @@ const GROUPS = [['main', ''], ['ops', 'العمليات'], ['money', 'المال
 const BOTTOM = ['home', 'inv', 'orders', 'invoices']; // شريط الجوال السفلي، والباقي في «المزيد»
 const tabInfo = (k) => TABS.find((t) => t[0] === k) || TABS[0];
 
+// المظهر: فاتح أو داكن أو حسب الجهاز (الافتراضي). ينحفظ على الجهاز، ويطبّقه index.html قبل الرسم
+const THEMES = [['light', 'فاتح'], ['dark', 'داكن'], ['auto', 'حسب الجهاز']];
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+function themePref() { try { return localStorage.getItem('guard-theme') || 'auto'; } catch (e) { return 'auto'; } }
+function applyTheme(pref = themePref()) {
+  try { localStorage.setItem('guard-theme', pref); } catch (e) { /* وضع التصفح الخاص */ }
+  document.documentElement.classList.toggle('dark', pref === 'dark' || (pref === 'auto' && darkQuery.matches));
+}
+darkQuery.addEventListener?.('change', () => { if (themePref() === 'auto') { applyTheme('auto'); render(); } });
+const isDark = () => document.documentElement.classList.contains('dark');
+
 // القائمة الجانبية (الكمبيوتر، ودرج في الجوال) + شريط الجوال العلوي والسفلي
 function renderShell() {
   const navBtn = ([k, ic, t]) => `<button class="nav-item${S.tab === k ? ' on' : ''}" data-tab="${k}" title="${t}"><span class="nav-ic">${icon(ic)}</span><span class="nav-txt">${t}</span></button>`;
@@ -238,7 +249,8 @@ function renderShell() {
     <div class="side-head"><button class="side-brand" data-tab="home" aria-label="جارد: الرئيسية"><img src="./icon-192.png" alt=""><span>جارد</span></button>
       <button class="side-toggle" data-act="side-toggle" aria-label="تصغير القائمة وتكبيرها">${icon('chevron')}</button></div>
     <nav class="side-nav">${GROUPS.map(([g, t]) => (t ? `<div class="side-group">${t}</div>` : '') + TABS.filter((x) => x[3] === g).map(navBtn).join('')).join('')}</nav>
-    <div class="side-foot"><i class="dot ${cloud.status}"></i><span class="cloud-status">${CLOUD_LABEL[cloud.status]}</span></div>`;
+    <div class="side-foot"><i class="dot ${cloud.status}"></i><span class="cloud-status">${CLOUD_LABEL[cloud.status]}</span>
+      <button class="theme-toggle" data-act="theme-toggle" aria-label="${isDark() ? 'الوضع الفاتح' : 'الوضع الداكن'}" title="${isDark() ? 'الوضع الفاتح' : 'الوضع الداكن'}">${icon(isDark() ? 'sun' : 'moon')}</button></div>`;
   $('#topbar').innerHTML = `<button class="top-brand" data-tab="home"><img src="./icon-192.png" alt=""><span>جارد</span></button>
     <span class="top-title">${S.tab === 'home' ? '' : tabInfo(S.tab)[2]}</span>
     <button class="top-menu" data-act="menu" aria-label="القائمة">${icon('menu')}</button>`;
@@ -1278,6 +1290,10 @@ function viewSettings() {
   $('#view').innerHTML = `
     <h1>الإعدادات</h1>
     <div class="sec">
+      <h3>المظهر</h3>
+      <div class="chips theme-pick">${THEMES.map(([k, t]) => `<button class="${themePref() === k ? 'on' : ''}" data-act="theme-set" data-theme="${k}">${t}</button>`).join('')}</div>
+    </div>
+    <div class="sec">
       <h3>استيراد منتجات سلة</h3>
       <div class="hint">ارفع ملف Excel اللي تصدّره من سلة. التحديث يحافظ على الكميات المعدودة والملاحظات.</div>
       <label class="big green" style="cursor:pointer">${icon('upload')} استيراد ملف المنتجات<input type="file" id="fSalla" accept=".xlsx,.xls" hidden></label>
@@ -1624,6 +1640,8 @@ document.addEventListener('click', async (e) => {
   switch (act) {
     case 'close-modal': el.closest('.modal').remove(); break;
     case 'menu': $('#app').classList.toggle('menu-open'); break;
+    case 'theme-toggle': applyTheme(isDark() ? 'light' : 'dark'); render(); break;
+    case 'theme-set': applyTheme(el.dataset.theme); render(); break;
     case 'side-toggle': {
       const mini = document.documentElement.classList.toggle('side-mini');
       try { localStorage.setItem('guard-side-mini', mini ? '1' : ''); } catch (err) { /* وضع التصفح الخاص */ }
