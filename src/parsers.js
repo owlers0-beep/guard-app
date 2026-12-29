@@ -143,3 +143,19 @@ export function parseInvoicePage(items) {
   }
   return { title, lines, totalQty };
 }
+
+// نفس المنتج في أكثر من صفحة (نفس الباركود ونفس الاسم) يصير سطر واحد بمجموع الكميات.
+// لو اختلف السعر نأخذ المتوسط المرجّح، عشان قيمة الفاتورة تبقى نفسها
+export function mergeInvoiceLines(lines) {
+  const byKey = new Map();
+  for (const l of lines) {
+    const k = String(l.code || '').trim() + '|' + String(l.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const o = byKey.get(k);
+    if (!o) { byKey.set(k, { ...l }); continue; }
+    const need = (o.need || 0) + (l.need || 0);
+    if (o.price !== l.price && need) o.price = Math.round((((o.price || 0) * (o.need || 0) + (l.price || 0) * (l.need || 0)) / need) * 100) / 100;
+    o.need = need;
+    o.got = (o.got || 0) + (l.got || 0);
+  }
+  return [...byKey.values()];
+}

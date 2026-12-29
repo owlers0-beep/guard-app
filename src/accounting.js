@@ -98,6 +98,9 @@ function indexCatalog(catalog) {
 }
 
 function resolveProduct(line, index) {
+  // منتج عدّله المستخدم من "منتجات الطلبات": السطر مربوط فيه مباشرة
+  const pinned = (index.sku.get(normSku(line.catalogSku)) || []);
+  if (pinned.length === 1 && !pinned[0].skuConflict) return { product: pinned[0], method: 'pinned' };
   const code = normSku(line.sku);
   if (code) {
     const direct = index.sku.get(code) || [];
@@ -427,4 +430,43 @@ function parseSallaInvoice(rows, raw, n) {
     paymentMethod: payRow ? sallaPaymentMethod(payRow.key.split('طريقةالدفع')[1]) : '',
     paymentConflict: false, revenue, shippingAmount, items: products, baseFlags,
   };
+}
+
+// مفتاح المنتج لسطر في طلب: المنتج المطابق من الكتالوج، وإلا SKU الفاتورة، وإلا الاسم
+export const productKey = (item) => normSku(item.resolvedSku || item.sku) || 'name:' + nameKey(item.name);
+
+// كل منتجات الطلبات مجمّعة: كم طلب فيه، الكمية، التكلفة، والمشاكل
+export function orderProducts(orders) {
+  const map = new Map();
+  for (const o of orders || []) for (const i of o.items || []) {
+    const k = productKey(i);
+    const g = map.get(k) || { key: k, name: i.name, sku: i.resolvedSku || i.sku || '', orders: new Set(), qty: 0, unitCost: null, issues: new Set() };
+    g.orders.add(o.id);
+    g.qty += Number(i.quantity) || 0;
+    if (g.unitCost == null && i.unitCost != null) g.unitCost = i.unitCost;
+    if (i.issue) for (const t of i.issue.split('؛ ')) g.issues.add(t.trim());
+    map.set(k, g);
+  }
+  return [...map.values()].map((g) => ({ ...g, orders: g.orders.size, issues: [...g.issues] }));
+}
+
+// تعديل منتج من الطلبات: يتحفظ في الكتالوج، وكل سطر لهذا المنتج في كل الطلبات ينربط فيه ويتحسب من جديد
+export function applyProductEdit(catalog, orders, key, edit) {
+  const sku = normSku(edit.sku);
+  if (!sku) throw new Error('اكتب رمز SKU للمنتج');
+  const lines = (orders || []).flatMap((o) => o.items || []).filter((i) => productKey(i) === key);
+  const oldSku = normSku(lines.find((i) => i.resolvedSku)?.resolvedSku);
+  const list = (catalog || []).map((p) => ({ ...p }));
+  // لو الـ SKU الجديد لمنتج موجود نعدّله هو، وإلا نعدّل المنتج المطابق حالياً، وإلا منتج جديد
+  let target = list.find((p) => normSku(p.sku) === sku) || (oldSku && list.find((p) => normSku(p.sku) === oldSku));
+  if (!target) { target = { sku, name: '', baseName: '', aliases: [], source: 'manual' }; list.push(target); }
+  const name = text(edit.name) || target.name || lines[0]?.name || '';
+  const aliases = [...new Set([...(target.aliases || []), target.name, name, ...lines.map((i) => i.name)].map(text).filter(Boolean))];
+  Object.assign(target, { sku, name, aliases, barcode: normSku(edit.barcode), cost: edit.cost == null ? null : Number(edit.cost), skuConflict: false, conflictCosts: undefined });
+  const updated = (orders || []).map((o) => {
+    if (!(o.items || []).some((i) => productKey(i) === key)) return recalculateAccountingRecord(o, list);
+    const items = o.items.map((i) => (productKey(i) === key ? { ...i, catalogSku: sku, manualUnitCost: null } : i));
+    return recalculateAccountingRecord({ ...o, items }, list);
+  });
+  return { catalog: list, orders: updated, count: new Set((orders || []).filter((o) => (o.items || []).some((i) => productKey(i) === key)).map((o) => o.id)).size };
 }
