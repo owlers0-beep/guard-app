@@ -386,6 +386,17 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 .exp-row .info small { display: block; color: var(--mut); }
 .exp-amt { font-weight: 700; font-variant-numeric: tabular-nums; }
 .exp-row .ghost { padding: 6px 10px; }
+.exp-row { cursor: pointer; }
+.exp-row button.info { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.exp-row:hover { background: var(--card2); }
+.exp-has-img { display: grid; place-items: center; color: var(--g); }
+.exp-has-img .ic { width: 18px; height: 18px; }
+.exp-detail { display: grid; gap: 2px; margin: 4px 0 12px; }
+.exp-detail > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.exp-detail span { color: var(--mut); }
+.exp-detail b { text-align: end; font-variant-numeric: tabular-nums; }
+.exp-photo-title { margin: 6px 0 8px; }
+.exp-photo img { display: block; width: 100%; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
 .exp-types { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
 .exp-types button { padding: 10px 6px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; font-weight: 600; }
 .exp-types button.on { border-color: #1d6247; background: #1d6247; color: #fff; }

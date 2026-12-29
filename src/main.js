@@ -117,7 +117,27 @@ async function cloudUser(user) {
     online: () => navigator.onLine !== false,
   });
   cloud.sync.start();
+  uploadImages();
   if (S.tab === 'settings') remoteRender();
+}
+
+// صور المصروفات تترفع لحساب السحابة، وعلامة imgCloud على المصروف تخلي باقي الأجهزة تعرف إنها هناك
+const cloudImages = () => (cloud.user && cloud.api ? cloud.api.imagesFor(cloud.user.uid) : null);
+async function uploadImages() {
+  const api = cloudImages();
+  if (!api || uploadImages.busy || navigator.onLine === false) return;
+  uploadImages.busy = true;
+  try {
+    for (const e of S.expenses.filter((x) => x.hasImg && !x.imgCloud)) {
+      let im = await dbGet('img:' + e.id);
+      if (!im) continue; // الصورة على جهاز ثاني، وهو اللي يرفعها
+      if (im.length > IMG_MAX) { im = await shrinkImage(await (await fetch(im)).blob()); await dbSet('img:' + e.id, im); }
+      await api.put(e.id, im);
+      if (cloudImages() !== null && S.expenses.includes(e)) { e.imgCloud = 1; save(); }
+    }
+  } catch (err) {
+    console.warn('رفع الصور', err); // تنرفع المرة الجاية، والصورة باقية على الجهاز
+  } finally { uploadImages.busy = false; }
 }
 
 // تحديث الصفحة بعد تغيير جاي من جهاز ثاني، بدون ما نقطع كتابة أو مسح أو نافذة مفتوحة
@@ -137,7 +157,7 @@ function remoteRender() {
   }, 150);
 }
 remoteRender.wait = () => { remoteT = setTimeout(remoteRender, 1000); };
-window.addEventListener('online', () => { if (cloud.sync) cloud.sync.push(); });
+window.addEventListener('online', () => { if (cloud.sync) { cloud.sync.push(); uploadImages(); } });
 window.addEventListener('offline', () => { if (cloud.sync) setCloudStatus('offline'); });
 
 function cloudSection() {
@@ -769,23 +789,56 @@ function viewExpenses() {
     ${months.map((g) => `<section class="sec exp-month">
       <div class="exp-head"><b>${esc(monthName(g.month))}</b><span>${sar(g.total)} ر.س</span></div>
       <div class="exp-cats">${Object.keys(EXP_CATS).filter((c) => g.byCat[c]).map((c) => `<span>${EXP_CATS[c]}: <b>${sar(g.byCat[c])}</b></span>`).join('')}</div>
-      ${g.items.map((e) => `<div class="exp-row" data-id="${e.id}">
-        <div class="info"><b>${esc(e.cat === 'used' ? `${e.name} × ${e.qty}` : e.note || EXP_CATS[e.cat])}</b><small>${EXP_CATS[e.cat]}${e.invoiced ? ' • مفوترة' : ''} • <bdi dir="ltr">${esc(e.date)}</bdi>${e.sku ? ' • ' + esc(e.sku) : ''}</small></div>
+      ${g.items.map((e) => `<div class="exp-row" data-id="${e.id}" data-act="exp-open">
+        <button class="info" data-act="exp-open"><b>${esc(e.cat === 'used' ? `${e.name} × ${e.qty}` : e.note || EXP_CATS[e.cat])}</b><small>${EXP_CATS[e.cat]}${e.invoiced ? ' • مفوترة' : ''} • <bdi dir="ltr">${esc(e.date)}</bdi>${e.sku ? ' • ' + esc(e.sku) : ''}</small></button>
         <span class="exp-amt">${sar(Number(e.amount) || 0)}</span>
-        ${e.hasImg ? `<button class="ghost" data-act="exp-img" aria-label="${e.cat === 'used' ? 'صورة المنتج' : 'صورة الفاتورة'}">${icon('camera')}</button>` : ''}
+        ${e.hasImg ? `<span class="exp-has-img" title="فيه صورة">${icon('image')}</span>` : ''}
         <button class="x" data-act="exp-del" aria-label="حذف">✕</button>
       </div>`).join('')}
     </section>`).join('') || '<div class="hint">ما فيه مصروفات بعد.</div>'}`;
 }
 
-// الصور تنصغّر قبل الحفظ عشان ما تثقل الجهاز
+// الصور تنصغّر قبل الحفظ عشان ما تثقل الجهاز، وتدخل في مستند سحابي واحد (حدّه 1 ميجا)
+const IMG_MAX = 900000;
 async function shrinkImage(file) {
   const bmp = await createImageBitmap(file);
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', 0.8);
+  let out = '';
+  for (const [side, q] of [[1600, 0.8], [1600, 0.65], [1200, 0.65], [900, 0.6], [700, 0.5]]) {
+    const k = Math.min(1, side / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    out = c.toDataURL('image/jpeg', q);
+    if (out.length <= IMG_MAX) break;
+  }
+  return out;
+}
+
+// تفاصيل المصروف مع صورته: من الجهاز، وإلا من السحابة (وتنحفظ على الجهاز بعدها)
+async function openExpense(e) {
+  const isUsed = e.cat === 'used', imgName = isUsed ? 'صورة المنتج' : 'صورة الفاتورة';
+  const row = (k, v) => (v === '' || v == null ? '' : `<div><span>${k}</span><b>${v}</b></div>`);
+  const m = modal(`<h3>${esc(isUsed ? e.name : e.note || EXP_CATS[e.cat])}</h3>
+    <div class="exp-detail">
+      ${row('النوع', EXP_CATS[e.cat] + (e.invoiced ? ' • مفوترة' : ''))}
+      ${row('التاريخ', `<bdi dir="ltr">${esc(e.date)}</bdi>`)}
+      ${row('المبلغ', sar(Number(e.amount) || 0) + ' ر.س')}
+      ${isUsed ? row('رقم المخزون', `<bdi dir="ltr">${esc(e.sku || '')}</bdi>`) + row('الكمية', e.qty) + row('تكلفة الوحدة', sar(Number(e.unitCost) || 0) + ' ر.س') : row('الوصف', e.note ? esc(e.note) : '')}
+      ${row('أُضيف', e.created ? new Date(e.created).toLocaleString('ar-SA-u-ca-gregory-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }) : '')}
+    </div>
+    ${e.hasImg ? `<h4 class="exp-photo-title">${imgName}</h4><div class="exp-photo"><div class="hint">جاري تحميل الصورة…</div></div>` : ''}
+    <div class="btns"><button class="ghost" data-act="close-modal">إغلاق</button></div>`);
+  if (!e.hasImg) return;
+  const box = $('.exp-photo', m);
+  const show = (im) => { box.innerHTML = `<img src="${im}" alt="${imgName}">`; };
+  let im = await dbGet('img:' + e.id);
+  if (!im && e.imgCloud && cloudImages()) {
+    try { im = await cloudImages().get(e.id); if (im) dbSet('img:' + e.id, im); } catch (err) { box.innerHTML = `<div class="hint">ما قدرت أحمّل الصورة: ${esc(cloud.api.errorText(err))}</div>`; return; }
+  }
+  if (im) return show(im);
+  box.innerHTML = `<div class="hint">${e.imgCloud && !cloud.user ? 'الصورة محفوظة في حسابك السحابي. سجّل دخولك من الإعدادات عشان تشوفها.'
+    : e.imgCloud ? 'ما لقيت الصورة في السحابة.'
+    : 'الصورة على الجهاز اللي صوّرها وما ترفعت للحين. افتح جارد على ذاك الجهاز وهو متصل بالإنترنت ومسجّل دخول، وبتترفع تلقائياً.'}</div>`;
 }
 
 // المنتجات المحفوظة: الكتالوج (فيه التكلفة) + أصناف الجرد (فيها المخزون)
@@ -955,6 +1008,7 @@ function newExpense() {
     }
     S.expenses.push(e);
     m.remove(); save(true); render();
+    if (img) uploadImages();
   };
   sync();
 }
@@ -1690,16 +1744,14 @@ document.addEventListener('click', async (e) => {
     case 'debt-pdf': debtPdf(debtById(S.openDebt)); break;
     case 'sum-month': S.sumMonth = el.dataset.m; viewSummary(); break;
     case 'exp-new': newExpense(); break;
-    case 'exp-img': {
-      const id = el.closest('[data-id]').dataset.id, im = await dbGet('img:' + id);
-      modal(`<h3>${(S.expenses.find((x) => x.id === id) || {}).cat === 'used' ? 'صورة المنتج' : 'صورة الفاتورة'}</h3>${im ? `<img class="prev" style="max-width:100%" src="${im}" alt="">` : '<div class="hint">الصورة غير متوفرة.</div>'}<div class="btns"><button class="ghost" data-act="close-modal">إغلاق</button></div>`);
-      break;
-    }
+    case 'exp-open': { const e = S.expenses.find((x) => x.id === el.closest('[data-id]').dataset.id); if (e) openExpense(e); break; }
     case 'exp-del': {
       const id = el.closest('[data-id]').dataset.id, e = S.expenses.find((x) => x.id === id);
       if (!e || !confirm('حذف هذا المصروف؟' + (e.stockSku ? ' الكمية بترجع للمخزون.' : ''))) break;
       const it = e.stockSku && itemMap.get(e.stockSku);
       if (it) it.expected += e.qty; // نرجع اللي نقصناه
+      // shortcut: لو الحذف بدون نت تبقى الصورة في السحابة بدون مصروف، تنحذف لو احتجنا مساحة
+      if (e.imgCloud && cloudImages()) cloudImages().del(id).catch(() => {});
       S.expenses = S.expenses.filter((x) => x !== e); dbDel('img:' + id); save(true); viewExpenses();
       break;
     }
