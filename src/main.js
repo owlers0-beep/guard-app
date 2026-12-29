@@ -997,7 +997,7 @@ function accountingProductsPanel(orders) {
   if (!all.length) return '';
   const rows = list.slice(0, 100).map((g) => '<tr class="accounting-row' + (g.issues.length ? ' needs-review' : '') + '">' +
     // المشكلة وزر التعديل تحت الاسم عشان يبانون في الجوال بدون تمرير الجدول
-    '<td class="product-cell"><strong>' + esc(g.name || '—') + '</strong><small dir="ltr">' + esc(g.sku || 'بدون SKU') + '</small>' +
+    '<td class="product-cell"><strong>' + esc(g.name || '—') + '</strong><small' + (g.sku ? ' dir="ltr"' : '') + '>' + esc(g.sku || 'بدون SKU') + '</small>' +
     '<div class="accounting-flags">' + (g.issues.map((t) => '<span class="accounting-flag">' + esc(t) + '</span>').join(' ') || '<span class="accounting-ok">سليم</span>') + '</div>' +
     '<button class="accounting-edit-btn" data-act="product-edit" data-key="' + esc(g.key) + '">تعديل المنتج</button></td>' +
     '<td>' + g.orders + '</td><td>' + g.qty + '</td><td>' + accountingMoney(g.unitCost) + '</td></tr>').join('');
@@ -1122,6 +1122,8 @@ function viewAccounting() {
   }
   const notes = [...skuNotes.entries()].slice(0, 30).map(([label, v]) => '<li><strong>' + esc(label) + '</strong><span>' + esc(v.issue) + ' · ' + v.count + ' سطر</span></li>').join('');
   const sourceSummary = sources || '<span class="accounting-source">لم يتم استيراد ملفات بعد</span>';
+  const accView = ac.view === 'products' ? 'products' : 'orders';
+  const productIssues = orderProducts(orders).filter((g) => g.issues.length).length;
   $('#view').innerHTML =
     '<section class="accounting-page">' +
       '<div class="page-heading accounting-heading"><div><span class="eyebrow">مساحة العمل <b>／</b> التقارير المالية</span><h1>المحاسبة</h1><p>احسب تكلفة المنتجات والرسوم وصافي الربح من ملفات سلة ورواء.</p></div>' +
@@ -1140,9 +1142,12 @@ function viewAccounting() {
       '</section>' +
       (catalog.length ? '' : '<div class="accounting-catalog-hint">التكاليف غير ظاهرة؟ استورد ملفي simpleProducts وvariableProducts من الخطوة 03. المنتجات بتكلفة صفر أو بلا تكلفة ستبقى فارغة.</div>') +
       '<div class="accounting-source-list">' + sourceSummary + (orders.length || catalog.length ? '<button class="accounting-clear-all" data-act="accounting-clear-all">مسح كل البيانات المستوردة</button>' : '') + '</div>' +
-      accountingProductsPanel(orders) +
+      // الطلبات والمنتجات: وحدة تنعرض في كل مرة عشان ما تدفن وحدة الثانية في الجوال (الطباعة فيها الطلبات دايماً)
+      '<div class="chips accounting-view-tabs"><button data-acc-view="orders" class="' + (accView === 'orders' ? 'on' : '') + '">سجل الفواتير (' + orders.length + ')</button>' +
+      '<button data-acc-view="products" class="' + (accView === 'products' ? 'on' : '') + '">منتجات الطلبات' + (productIssues ? ' · ' + productIssues + ' فيها مشكلة' : '') + '</button></div>' +
+      (accView === 'products' ? accountingProductsPanel(orders) : '') +
       (skuNotes.size ? '<section class="accounting-issues"><div><h2>ملاحظات SKU والمطابقة</h2><p>راجِع الاختلافات قبل اعتماد صافي الربح.</p></div><ul>' + notes + '</ul></section>' : '') +
-      '<section class="accounting-table-panel">' +
+      '<section class="accounting-table-panel' + (accView === 'orders' ? '' : ' screen-hidden') + '">' +
         '<div class="panel-heading"><div><h2>سجل الفواتير</h2><span>' + filtered.length + ' نتيجة · ' + flagged + ' تحتاج مراجعة</span></div><div class="accounting-toolbar"><input id="accountingQ" value="' + esc(ac.query || '') + '" placeholder="ابحث برقم الفاتورة أو المنتج"><button data-accounting-filter="all" class="' + (ac.filter === 'all' ? 'on' : '') + '">الكل</button><button data-accounting-filter="review" class="' + (ac.filter === 'review' ? 'on' : '') + '">تحتاج مراجعة</button></div></div>' +
         '<div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>رقم الطلب</th><th>طريقة الدفع</th><th>قيمة الطلب الإجمالية</th><th>تكلفة الطلب</th><th>رسوم الدفع</th><th>رسوم الشحن</th><th>صافي الربح بعد جميع الرسوم</th><th>هامش الربح %</th><th>الحالة / الملاحظات</th><th>إجراء</th></tr></thead><tbody>' +
         (rows || '<tr><td colspan="10" class="accounting-empty">استورد ملف رواء أو فواتير سلة لعرض التقرير.</td></tr>') +
@@ -1548,6 +1553,8 @@ document.addEventListener('click', async (e) => {
   }
   const af = e.target.closest('[data-accounting-filter]');
   if (af) { S.accounting.filter = af.dataset.accountingFilter; viewAccounting(); return; }
+  const av = e.target.closest('[data-acc-view]');
+  if (av) { S.accounting.view = av.dataset.accView; viewAccounting(); return; }
   const pf = e.target.closest('[data-prod-filter]');
   if (pf) { S.accounting.prodFilter = pf.dataset.prodFilter; viewAccounting(); return; }
   const f = e.target.closest('[data-filter]');
