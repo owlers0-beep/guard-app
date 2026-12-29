@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // صاحب البيانات، أو موظف أضافه صاحب المحل
+    function canUse(owner) {
+      return request.auth != null && (request.auth.uid == owner
+        || request.auth.uid in get(/databases/$(database)/documents/shops/$(owner)).data.members);
+    }
+
+    // بيانات المحل وصور المصروفات
+    match /users/{owner}/sync/{doc} {
+      allow read, write: if canUse(owner);
+    }
+
+    // قائمة الموظفين: صاحب المحل بس يعدّلها، والموظف يقرأها عشان يلقى محله
+    match /shops/{owner} {
+      allow read: if request.auth != null && (request.auth.uid == owner || request.auth.uid in resource.data.members);
+      allow create, update: if request.auth != null && request.auth.uid == owner
+        && request.resource.data.owner == owner && request.resource.data.members is list;
+      allow delete: if request.auth != null && request.auth.uid == owner;
+    }
+  }
+}

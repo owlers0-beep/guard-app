@@ -63,7 +63,8 @@ function persist() {
 }
 
 /* ================= المزامنة السحابية ================= */
-const cloud = { api: null, user: null, sync: null, base: null, status: 'off', error: '', loaded: false };
+// root: حساب البيانات (حسابك، أو حساب صاحب المحل لو أنت موظف). shop: قائمة موظفين المحل
+const cloud = { api: null, user: null, root: null, shop: null, sync: null, base: null, status: 'off', error: '', loaded: false };
 const CLOUD_LABEL = { off: 'محفوظ على هذا الجهاز', syncing: 'جاري المزامنة…', synced: 'متزامن مع السحابة', offline: 'بدون اتصال، والبيانات محفوظة على الجهاز', error: 'المزامنة متوقفة' };
 
 function setCloudStatus(status, err) {
@@ -83,18 +84,29 @@ async function loadCloud() {
 
 async function cloudUser(user) {
   if (cloud.sync) { cloud.sync.stop(); cloud.sync = null; }
-  cloud.user = user;
+  cloud.user = user; cloud.root = null; cloud.shop = null;
   if (!user) { setCloudStatus('off'); if (S.tab === 'settings') remoteRender(); return; }
   // لو ما قدرنا نقرأ بيانات الجهاز ما نزامن أبداً، عشان ما ينحسب الفراغ حذفاً
   if (!cloud.loaded) { setCloudStatus('error', new Error('تعذّرت قراءة بيانات الجهاز، أعد فتح التطبيق')); return; }
-  if (cloud.base && cloud.base.uid !== user.uid) {
-    // حساب ثاني على نفس الجهاز: بيانات كل حساب لحالها، والأول ترجع له بياناته لما يدخل
+  // موظف في محل؟ بياناته هي بيانات صاحب المحل. بدون نت نمشي على آخر جواب
+  let root = user.uid;
+  try {
+    const shop = await Promise.race([cloud.api.findShop(user.uid), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
+    if (shop) { root = shop.owner; cloud.shop = shop; }
+    await dbSet('root:' + user.uid, root);
+  } catch (e) { root = (await dbGet('root:' + user.uid).catch(() => null)) || user.uid; }
+  if (cloud.user !== user) return;
+  cloud.root = root;
+  if (root === user.uid) cloud.api.getShop(root).then((s) => { if (cloud.root === root) { cloud.shop = s; if (S.tab === 'settings') remoteRender(); } }).catch(() => {});
+  if (cloud.base ? cloud.base.uid !== root : root !== user.uid) {
+    // حساب ثاني أو محل على نفس الجهاز: بيانات كل واحد لحالها، وترجع لما يرجع.
+    // وموظف يدخل محل أول مرة يبدأ من بيانات المحل، وبيانات جهازه ما تنخلط فيها
     try {
-      const mine = await dbGet('account:' + user.uid);
-      await dbSet('account:' + cloud.base.uid, { state: stateData(), base: cloud.base });
+      const mine = await dbGet('account:' + root);
+      await dbSet('account:' + (cloud.base ? cloud.base.uid : 'local'), { state: stateData(), base: cloud.base });
       if (cloud.user !== user) return;
       loadState(mine ? mine.state : {});
-      cloud.base = mine ? mine.base : { uid: user.uid, buckets: new Map() };
+      cloud.base = mine ? mine.base : { uid: root, buckets: new Map() };
       S.openDoc = null; S.openDebt = null;
       buildIndex();
       await persist();
@@ -110,19 +122,20 @@ async function cloudUser(user) {
     cloud.base = { uid: user.uid, buckets: new Map() };
   }
   cloud.sync = createSync({
-    state: S, base: cloud.base, transport: cloud.api.transportFor(user.uid),
+    state: S, base: cloud.base, transport: cloud.api.transportFor(root),
     persist: () => { clearTimeout(saveT); saveT = setTimeout(persist, 200); },
     onRemote: () => { buildIndex(); remoteRender(); },
     onStatus: setCloudStatus,
     online: () => navigator.onLine !== false,
   });
   cloud.sync.start();
+  dbSet('cloud-on', true).catch(() => {});
   uploadImages();
   if (S.tab === 'settings') remoteRender();
 }
 
 // صور المصروفات تترفع لحساب السحابة، وعلامة imgCloud على المصروف تخلي باقي الأجهزة تعرف إنها هناك
-const cloudImages = () => (cloud.user && cloud.api ? cloud.api.imagesFor(cloud.user.uid) : null);
+const cloudImages = () => (cloud.root && cloud.api ? cloud.api.imagesFor(cloud.root) : null);
 async function uploadImages() {
   const api = cloudImages();
   if (!api || uploadImages.busy || navigator.onLine === false) return;
@@ -175,12 +188,45 @@ remoteRender.wait = () => { remoteT = setTimeout(remoteRender, 1000); };
 window.addEventListener('online', () => { if (cloud.sync) { cloud.sync.push(); uploadImages(); } });
 window.addEventListener('offline', () => { if (cloud.sync) setCloudStatus('offline'); });
 
+function shopSection() {
+  if (!cloud.root) return '';
+  if (cloud.root !== cloud.user.uid) return `<div class="sec shop-box"><b>حساب المحل</b>
+    <div class="hint">أنت موظف في محل <bdi dir="ltr">${esc((cloud.shop && cloud.shop.ownerEmail) || '')}</bdi>، وتشوف بياناته وصوره وتضيف عليها.</div></div>`;
+  const emails = (cloud.shop && cloud.shop.emails) || {};
+  const staff = ((cloud.shop && cloud.shop.members) || []).map((u) => [u, emails[u] || u]);
+  return `<div class="sec shop-box"><b>حساب المحل</b>
+    <div class="hint">الموظفين يدخلون بإيميلاتهم ويشوفون بيانات المحل نفسها وصورها. أنت بس تضيف وتشيل.</div>
+    ${staff.map(([u, e]) => `<div class="staff-row"><bdi dir="ltr">${esc(e)}</bdi><button class="ghost" data-act="staff-del" data-uid="${esc(u)}">شيل</button></div>`).join('') || '<div class="hint">ما فيه موظفين للحين.</div>'}
+    <button class="ghost" data-act="staff-add">${icon('plus')} إضافة موظف</button></div>`;
+}
+function addStaff() {
+  const m = modal(`<h3>إضافة موظف</h3>
+    <form id="s_form">
+      <label>إيميل الموظف<input id="s_email" type="email" dir="ltr" autocomplete="off" required></label>
+      <label>كلمة مرور له (8 أحرف أو أكثر)<input id="s_pass" type="text" dir="ltr" autocomplete="off" minlength="8" required></label>
+      <div class="hint">أعطه الإيميل وكلمة المرور، ويدخل فيها من الإعدادات. لو عنده حساب جارد من قبل، اكتب كلمة مروره الحالية.</div>
+      <div class="note" id="s_err" role="alert" hidden></div>
+      <div class="btns"><button class="big green" id="s_ok" type="submit">إضافة</button><button class="ghost" type="button" data-act="close-modal">إلغاء</button></div>
+    </form>`);
+  $('#s_form', m).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = $('#s_ok', m), err = $('#s_err', m);
+    btn.disabled = true; err.hidden = true;
+    try {
+      await cloud.api.addStaff(cloud.root, cloud.user.email || '', $('#s_email', m).value.trim(), $('#s_pass', m).value);
+      cloud.shop = await cloud.api.getShop(cloud.root);
+      m.remove(); toast('انضاف الموظف'); render();
+    } catch (e) { err.textContent = cloud.api.errorText(e); err.hidden = false; } finally { btn.disabled = false; }
+  };
+}
+
 function cloudSection() {
   if (cloud.user) return `<div class="sec">
       <h3>المزامنة السحابية</h3>
       <div class="hint">الحساب: <bdi>${esc(cloud.user.email || '')}</bdi></div>
       <div class="hint cloud-status">${esc(CLOUD_LABEL[cloud.status] + (cloud.error ? ' • ' + cloud.error : ''))}</div>
       <div class="hint">صور الطلبات والفواتير تبقى على الجهاز اللي أضافها. انقلها بالنسخة الاحتياطية.</div>
+      ${shopSection()}
       <div class="sec img-sync"><b>صور المصروفات</b>
         <div class="hint" id="imgSyncInfo">جاري الحساب…</div>
         <button class="ghost" data-act="img-upload">${icon('upload')} ارفع الصور الحين</button></div>
@@ -1868,6 +1914,13 @@ document.addEventListener('click', async (e) => {
       break;
     case 'backup-export': exportBackup(); break;
     case 'cloud-login': cloudLogin(false); break;
+    case 'staff-add': if (navigator.onLine === false) toast('ما فيه إنترنت'); else addStaff(); break;
+    case 'staff-del': {
+      const u = el.dataset.uid, e = (cloud.shop && cloud.shop.emails && cloud.shop.emails[u]) || u;
+      if (!confirm(`تشيل ${e} من المحل؟ ما يقدر يشوف بيانات المحل بعدها.`)) break;
+      try { await cloud.api.removeStaff(cloud.root, u); cloud.shop = await cloud.api.getShop(cloud.root); render(); } catch (err) { alert('ما قدرت أشيله: ' + cloud.api.errorText(err)); }
+      break;
+    }
     case 'cloud-signup': cloudLogin(true); break;
     case 'cloud-logout':
       if (confirm('تسجيل الخروج؟ بياناتك تبقى على هذا الجهاز وتوقف المزامنة.')) { try { await cloud.api.logout(); } catch (err) { alert('تعذّر تسجيل الخروج: ' + cloud.api.errorText(err)); } }

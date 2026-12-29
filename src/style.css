@@ -865,3 +865,7 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
 
 .img-sync { margin: 10px 0; background: var(--card2); }
 .img-sync .ghost { margin-top: 6px; }
+.shop-box { margin: 10px 0; background: var(--card2); }
+.staff-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.staff-row .ghost { padding: 6px 12px; }
+.shop-box > .ghost { margin-top: 8px; }
