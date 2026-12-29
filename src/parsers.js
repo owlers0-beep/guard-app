@@ -144,18 +144,36 @@ export function parseInvoicePage(items) {
   return { title, lines, totalQty };
 }
 
-// نفس المنتج في أكثر من صفحة (نفس الباركود ونفس الاسم) يصير سطر واحد بمجموع الكميات.
+// الاسم بدون مسافات ولا علامات، عشان «Each,» و«Each.» يصيرون واحد
+const loose = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+function editDistance(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// القراءة بالصور (OCR) تغلط في حرف أو حرفين من نفس الاسم بين صفحة وصفحة
+const sameName = (a, b) => a === b || editDistance(a, b) <= Math.max(2, Math.floor(Math.max(a.length, b.length) * 0.15));
+
+// نفس المنتج في أكثر من صفحة (نفس الباركود واسم قريب) يصير سطر واحد بمجموع الكميات.
+// الاسم يحمي من باركود انقرأ غلط ووافق منتج ثاني. بدون باركود: لازم نفس الاسم.
 // لو اختلف السعر نأخذ المتوسط المرجّح، عشان قيمة الفاتورة تبقى نفسها
 export function mergeInvoiceLines(lines) {
-  const byKey = new Map();
+  const out = [];
   for (const l of lines) {
-    const k = String(l.code || '').trim() + '|' + String(l.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
-    const o = byKey.get(k);
-    if (!o) { byKey.set(k, { ...l }); continue; }
+    const code = String(l.code || '').trim(), name = loose(l.name);
+    const o = out.find((x) => {
+      const xc = String(x.code || '').trim();
+      return code ? xc === code && sameName(loose(x.name), name) : !xc && loose(x.name) === name;
+    });
+    if (!o) { out.push({ ...l }); continue; }
     const need = (o.need || 0) + (l.need || 0);
     if (o.price !== l.price && need) o.price = Math.round((((o.price || 0) * (o.need || 0) + (l.price || 0) * (l.need || 0)) / need) * 100) / 100;
     o.need = need;
     o.got = (o.got || 0) + (l.got || 0);
   }
-  return [...byKey.values()];
+  return out;
 }

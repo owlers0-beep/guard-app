@@ -575,6 +575,8 @@ function viewDoc() {
   const d = docById(S.openDoc);
   if (!d) { S.openDoc = null; return render(); }
   const need = docNeed(d), got = docGot(d), pct = need ? Math.round((got / need) * 100) : 0;
+  // فواتير انرفعت قبل الدمج أو قبل ما يصير يتحمّل أخطاء القراءة
+  const dupes = d.type === 'invoice' ? d.lines.length - mergeInvoiceLines(d.lines).length : 0;
   const warn = d.type === 'invoice' && d.totalQty !== null && d.totalQty !== undefined && d.totalQty !== need
     ? `<div class="note">⚠️ مجموع الكميات اللي قرأتها (${need}) ما يطابق المكتوب في الفاتورة (${d.totalQty}). راجع الأصناف وعدّل اللي فيه غلط.</div>` : '';
   $('#view').innerHTML = `
@@ -584,6 +586,7 @@ function viewDoc() {
     <div class="stats">${got} / ${need} قطعة • ${pct}%</div>
     <div class="progress"><i style="width:${pct}%"></i></div>
     ${warn}
+    ${dupes ? `<div class="note">فيه ${dupes} سطر مكرر لنفس المنتج في هذي الفاتورة. <button class="ghost" data-act="merge-lines">ادمجها</button></div>` : ''}
     <button class="big green" data-act="scan-doc">${SC} ${got ? 'كمّل المسح' : 'ابدأ المسح'}</button>
     <div class="bar">
       ${d.type === 'order' ? '<button class="ghost" data-act="show-img">🖼 صفحة الطلب الأصلية</button>' : '<button class="ghost" data-act="add-line">＋ إضافة صنف</button>'}
@@ -1703,6 +1706,14 @@ document.addEventListener('click', async (e) => {
         await saveAndShareMany(files, 'ملصقات الباركود');
       } catch (err) { alert('تعذّر إنشاء الصور: ' + (err.message || err)); } finally { busy(); }
       break;
+    case 'merge-lines': {
+      const d = docById(S.openDoc);
+      if (!d) break;
+      const n = d.lines.length;
+      d.lines = mergeInvoiceLines(d.lines); save(true); render();
+      toast('دمجت ' + (n - d.lines.length) + ' سطر مكرر');
+      break;
+    }
     case 'session-new': newSession(); break;
     case 'session-list': sessionList(); break;
     case 'session-open': el.closest('.modal').remove(); openSession(el.dataset.id); break;
