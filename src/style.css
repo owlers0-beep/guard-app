@@ -862,3 +862,6 @@ img.prev { width: 100%; max-width: 360px; border: 1px solid var(--line); border-
   html.dark .exp-types button.on { border-color: #1d6247; color: #fff; background: #1d6247; }
   html.dark .dash-months button.on { background: rgba(31, 180, 90, .18); }
 }
+
+.img-sync { margin: 10px 0; background: var(--card2); }
+.img-sync .ghost { margin-top: 6px; }

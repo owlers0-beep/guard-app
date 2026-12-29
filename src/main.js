@@ -135,9 +135,21 @@ async function uploadImages() {
       await api.put(e.id, im);
       if (cloudImages() !== null && S.expenses.includes(e)) { e.imgCloud = 1; save(); }
     }
+    uploadImages.error = '';
   } catch (err) {
-    console.warn('رفع الصور', err); // تنرفع المرة الجاية، والصورة باقية على الجهاز
-  } finally { uploadImages.busy = false; }
+    uploadImages.error = cloud.api.errorText(err); // تنرفع المرة الجاية، والصورة باقية على الجهاز
+    console.warn('رفع الصور', err);
+  } finally { uploadImages.busy = false; showImgSync(); }
+}
+// كم صورة على هذا الجهاز تنتظر الرفع، وسبب آخر فشل
+async function showImgSync() {
+  const box = $('#imgSyncInfo');
+  if (!box) return;
+  const waiting = [];
+  for (const e of S.expenses) if (e.hasImg && !e.imgCloud && (await dbGet('img:' + e.id))) waiting.push(e);
+  const done = S.expenses.filter((e) => e.imgCloud).length;
+  box.textContent = `مرفوعة للحساب: ${done} • تنتظر الرفع من هذا الجهاز: ${waiting.length}`
+    + (uploadImages.busy ? ' • جاري الرفع…' : '') + (uploadImages.error && waiting.length ? ` • آخر محاولة فشلت: ${uploadImages.error}` : '');
 }
 
 // تحديث الصفحة بعد تغيير جاي من جهاز ثاني، بدون ما نقطع كتابة أو مسح أو نافذة مفتوحة
@@ -166,6 +178,9 @@ function cloudSection() {
       <div class="hint">الحساب: <bdi>${esc(cloud.user.email || '')}</bdi></div>
       <div class="hint cloud-status">${esc(CLOUD_LABEL[cloud.status] + (cloud.error ? ' • ' + cloud.error : ''))}</div>
       <div class="hint">صور الطلبات والفواتير تبقى على الجهاز اللي أضافها. انقلها بالنسخة الاحتياطية.</div>
+      <div class="sec img-sync"><b>صور المصروفات</b>
+        <div class="hint" id="imgSyncInfo">جاري الحساب…</div>
+        <button class="ghost" data-act="img-upload">${icon('upload')} ارفع الصور الحين</button></div>
       <div class="btns"><button class="ghost" data-act="cloud-backup">نسخة ما قبل المزامنة</button><button class="ghost" data-act="cloud-logout">تسجيل الخروج</button></div>
     </div>`;
   return `<div class="sec">
@@ -825,6 +840,7 @@ async function openExpense(e) {
       ${row('المبلغ', sar(Number(e.amount) || 0) + ' ر.س')}
       ${isUsed ? row('رقم المخزون', `<bdi dir="ltr">${esc(e.sku || '')}</bdi>`) + row('الكمية', e.qty) + row('تكلفة الوحدة', sar(Number(e.unitCost) || 0) + ' ر.س') : row('الوصف', e.note ? esc(e.note) : '')}
       ${row('أُضيف', e.created ? new Date(e.created).toLocaleString('ar-SA-u-ca-gregory-nu-latn', { dateStyle: 'medium', timeStyle: 'short' }) : '')}
+      ${e.hasImg ? row('الصورة في السحابة', e.imgCloud ? 'مرفوعة' : `ما ترفعت${uploadImages.error ? ' • ' + esc(uploadImages.error) : ''}`) : ''}
     </div>
     ${e.hasImg ? `<h4 class="exp-photo-title">${imgName}</h4><div class="exp-photo"><div class="hint">جاري تحميل الصورة…</div></div>` : ''}
     <div class="btns"><button class="ghost" data-act="close-modal">إغلاق</button></div>`);
@@ -1377,6 +1393,7 @@ function viewSettings() {
     <div class="hint">جارد 1.1 • ${cloud.user ? 'بياناتك على جهازك وفي حسابك السحابي.' : 'كل البيانات محفوظة على جهازك فقط.'}</div>`;
   $('#fSalla').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importSalla(f); };
   $('#fBackup').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); };
+  showImgSync();
 }
 
 async function exportBackup() {
@@ -1744,6 +1761,13 @@ document.addEventListener('click', async (e) => {
     case 'debt-pdf': debtPdf(debtById(S.openDebt)); break;
     case 'sum-month': S.sumMonth = el.dataset.m; viewSummary(); break;
     case 'exp-new': newExpense(); break;
+    case 'img-upload': {
+      if (!cloud.user) { toast('سجّل دخولك أول'); break; }
+      if (navigator.onLine === false) { toast('ما فيه إنترنت'); break; }
+      await uploadImages();
+      toast(uploadImages.error ? 'ما قدرت أرفع: ' + uploadImages.error : 'تم، الصور مرفوعة');
+      break;
+    }
     case 'exp-open': { const e = S.expenses.find((x) => x.id === el.closest('[data-id]').dataset.id); if (e) openExpense(e); break; }
     case 'exp-del': {
       const id = el.closest('[data-id]').dataset.id, e = S.expenses.find((x) => x.id === id);
