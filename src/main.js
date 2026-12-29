@@ -883,7 +883,11 @@ function newExpense() {
       <div id="x_res"></div>
       <div id="x_card"></div>
     </div>
-    <label class="x-img"><b id="x_imgt">صورة الفاتورة</b> <span id="x_req"></span><input id="x_file" type="file" accept="image/*"></label>
+    <div class="x-img"><b id="x_imgt">صورة الفاتورة</b> <span id="x_req"></span>
+      <div class="x-img-btns">
+        <label class="ghost">${icon('camera')} تصوير بالكاميرا<input class="x-file" type="file" accept="image/*" capture="environment" hidden></label>
+        <label class="ghost">${icon('image')} من المعرض<input class="x-file" type="file" accept="image/*" hidden></label>
+      </div></div>
     <img id="x_prev" class="prev" hidden alt="">
     <div class="btns"><button class="big green" id="x_ok">حفظ</button><button class="ghost" data-act="close-modal">إلغاء</button></div>`);
   const sync = () => {
@@ -922,11 +926,12 @@ function newExpense() {
       $('#x_tot', m).textContent = sar((Number(prod.cost) || 0) * e.qty);
     }
   });
-  $('#x_file', m).onchange = async (ev) => {
+  m.querySelectorAll('.x-file').forEach((inp) => inp.onchange = async (ev) => {
     const f = ev.target.files[0];
+    ev.target.value = ''; // نفس الصورة مرة ثانية لازم تشغّل الحدث بعد
     if (!f) return;
     try { img = await shrinkImage(f); const p = $('#x_prev', m); p.src = img; p.hidden = false; } catch (err) { alert('ما قدرت أقرأ الصورة.'); }
-  };
+  });
   $('#x_ok', m).onclick = async () => {
     e.date = $('#x_date', m).value;
     if (!e.date) return toast('اختر التاريخ');
