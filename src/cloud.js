@@ -1,7 +1,7 @@
 // الاتصال بـ Firebase: الدخول بالإيميل، ونقل مستندات المزامنة. يتحمّل فقط لما تُستخدم المزامنة.
 import { initializeApp } from 'firebase/app';
-import { initializeAuth, indexedDBLocalPersistence, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, collection, doc, onSnapshot, runTransaction, serverTimestamp, query, where, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
+import { initializeAuth, indexedDBLocalPersistence, inMemoryPersistence, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator, collection, doc, onSnapshot, runTransaction, serverTimestamp, query, where, getDoc, getDocs, setDoc, deleteDoc, updateDoc, arrayUnion, arrayRemove, deleteField, limit } from 'firebase/firestore';
 
 // هذي القيم تعريف للمشروع وليست أسراراً: الحماية من قواعد Firestore وتسجيل الدخول
 const app = initializeApp({
@@ -58,6 +58,41 @@ export function imagesFor(uid) {
   };
 }
 
+/* ===== حساب المحل =====
+   بيانات المحل هي بيانات صاحبه نفسها (users/{صاحب المحل}/sync)، وقائمة الموظفين في shops/{صاحب المحل}.
+   القواعد (firestore.rules) تسمح لصاحب المحل ولمن في members بس */
+// المحل اللي هذا الحساب موظف فيه، أو null
+export async function findShop(uid) {
+  const s = await getDocs(query(collection(db, 'shops'), where('members', 'array-contains', uid), limit(1)));
+  return s.empty ? null : s.docs[0].data();
+}
+export async function getShop(owner) {
+  const s = await getDoc(doc(db, 'shops', owner));
+  return s.exists() ? s.data() : null;
+}
+// حساب الموظف يتسوّى (أو يتأكد) في نسخة دخول ثانية، عشان صاحب المحل يبقى داخل
+let staffAuth;
+function staff() {
+  if (!staffAuth) {
+    staffAuth = initializeAuth(initializeApp(app.options, 'staff'), { persistence: inMemoryPersistence });
+    if (import.meta.env.VITE_FIREBASE_EMULATOR) connectAuthEmulator(staffAuth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  }
+  return staffAuth;
+}
+export async function addStaff(owner, ownerEmail, email, password) {
+  const a = staff();
+  let cred;
+  try { cred = await createUserWithEmailAndPassword(a, email, password); } catch (e) {
+    if (e.code !== 'auth/email-already-in-use') throw e;
+    cred = await signInWithEmailAndPassword(a, email, password); // عنده حساب: نتأكد بكلمة مروره
+  }
+  const uid = cred.user.uid;
+  await signOut(a);
+  if (uid === owner) throw Object.assign(new Error('self'), { code: 'guard/self' });
+  await setDoc(doc(db, 'shops', owner), { owner, ownerEmail, members: arrayUnion(uid), emails: { [uid]: email.trim().toLowerCase() } }, { merge: true });
+}
+export const removeStaff = (owner, uid) => updateDoc(doc(db, 'shops', owner), { members: arrayRemove(uid), ['emails.' + uid]: deleteField() });
+
 export function errorText(e) {
   const c = (e && e.code) || '';
   if (/invalid-credential|wrong-password|user-not-found|invalid-login/.test(c)) return 'الإيميل أو كلمة المرور غلط';
@@ -68,6 +103,7 @@ export function errorText(e) {
   if (c === 'auth/too-many-requests') return 'محاولات كثيرة، انتظر شوي وجرّب مرة ثانية';
   if (/network-request-failed|unavailable/.test(c)) return 'ما فيه اتصال بالإنترنت';
   if (c === 'permission-denied') return 'السحابة رفضت الوصول، راجع قواعد Firestore';
+  if (c === 'guard/self') return 'هذا حسابك أنت، اكتب إيميل الموظف';
   if (c === 'resource-exhausted') return 'انتهت الحصة المجانية لليوم، وبتكمل المزامنة تلقائياً بعد تجدّدها';
   return 'خطأ: ' + (c || (e && e.message) || e);
 }
