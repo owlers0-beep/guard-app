@@ -1,7 +1,7 @@
 // الاتصال بـ Firebase: الدخول بالإيميل، ونقل مستندات المزامنة. يتحمّل فقط لما تُستخدم المزامنة.
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, indexedDBLocalPersistence, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, collection, doc, onSnapshot, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, collection, doc, onSnapshot, runTransaction, serverTimestamp, query, where, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
 
 // هذي القيم تعريف للمشروع وليست أسراراً: الحماية من قواعد Firestore وتسجيل الدخول
 const app = initializeApp({
@@ -31,7 +31,8 @@ export function transportFor(uid) {
   return {
     listen(onDoc, onReady, onError) {
       let first = true;
-      return onSnapshot(col, { includeMetadataChanges: true }, (snap) => {
+      // مستندات المزامنة بس (فيها n)، عشان صور المصروفات اللي بنفس المجموعة ما تنزل كلها مع كل فتح
+      return onSnapshot(query(col, where('n', '>', 0)), { includeMetadataChanges: true }, (snap) => {
         for (const c of snap.docChanges()) if (c.type !== 'removed') onDoc(c.doc.id, c.doc.data());
         // أول نسخة مؤكدة من السيرفر (مو من الذاكرة وقت انقطاع النت)
         if (first && !snap.metadata.fromCache) { first = false; onReady(); }
@@ -43,6 +44,17 @@ export function transportFor(uid) {
       const next = fn(s.exists() ? s.data() : null);
       if (next) tx.set(ref, { ...next, at: serverTimestamp() });
     }),
+  };
+}
+
+// صور المصروفات: كل صورة مستند لحالها (img-<id>) بجنب مستندات المزامنة، فتمشي عليها نفس قواعد الحساب.
+// تنزل الصورة لما تنفتح بس
+export function imagesFor(uid) {
+  const ref = (id) => doc(db, 'users', uid, 'sync', 'img-' + id);
+  return {
+    put: (id, img) => setDoc(ref(id), { img }),
+    get: async (id) => { const s = await getDoc(ref(id)); return s.exists() ? s.data().img : null; },
+    del: (id) => deleteDoc(ref(id)),
   };
 }
 
